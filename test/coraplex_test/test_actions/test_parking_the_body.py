@@ -231,3 +231,35 @@ def test_an_arm_standing_out_over_a_table_is_drawn_back_though_this_plan_did_not
 
     raising, lowering = goals_of_park(park, CartesianPosition)
     assert raising.kinematic_chain.tip is arm.end_effector.tool_frame
+
+
+def test_a_torso_that_bent_to_reach_straightens_while_the_hand_is_drawn_back(
+    pr2_apartment_context, left_arm_declaring_a_raised_state, monkeypatch
+) -> None:
+    """
+    The hand is lowered to where its parked state holds it in the frame of the arm's
+    root; a torso still bent from a reach would carry that point into the table.
+    """
+    world, pr2, extensions = pr2_apartment_context
+    arm = left_arm_declaring_a_raised_state
+    torso = pr2.get_torso()
+    torso_lift = connection_named(world, PR2Joint.TORSO_LIFT)
+    declare_parked_state(torso, {torso_lift: 0.1}, monkeypatch)
+    torso_parked = torso.get_joint_state_by_type(StaticJointState.PARK)
+    park = ParkArmsAction(arms=pr2.all_arms)
+
+    compiled_park([pick_up_the_milk(world, arm), park], extensions)
+
+    raising, lowering = goals_of_park(park, CartesianPosition)
+    [straightening] = [
+        goal
+        for goal in goals_of_park(park, JointPositionList)
+        if goal.parent_node is raising.parent_node
+    ]
+    assert list(straightening.goal_state.connections) == list(
+        torso_parked.connections
+    )
+    assert list(straightening.goal_state.target_values) == list(
+        torso_parked.target_values
+    )
+    assert lowering.parent_node is not raising.parent_node

@@ -164,7 +164,8 @@ class ParkArmsAction(ParallelAction, HasMaxJointVelocityParameter):
             farther out than that state does (see :meth:`_stands_out`), which draw their
             hands straight to where that state holds them and from there straight to
             where the parked state does: back over a table they reached over, then down
-            beside it.
+            beside it. A torso declaring a parked state straightens while the hands are
+            raised, so they are lowered where its parked state holds them.
         """
         reaching_arms = {
             reach.arm
@@ -180,23 +181,37 @@ class ParkArmsAction(ParallelAction, HasMaxJointVelocityParameter):
         ]
         if not raised_arms:
             return parking
-        raising, lowering = (
-            Parallel(
-                nodes=[
-                    CartesianPosition(
-                        kinematic_chain=KinematicChain(
-                            root=arm.root, tip=arm.end_effector.tool_frame
-                        ),
-                        goal_point=self._tool_position_in_state(
-                            arm=arm, state_type=state_type
-                        ),
-                    )
-                    for arm in raised_arms
-                ]
-            )
+        drawing_back, lowering = (
+            [
+                CartesianPosition(
+                    kinematic_chain=KinematicChain(
+                        root=arm.root, tip=arm.end_effector.tool_frame
+                    ),
+                    goal_point=self._tool_position_in_state(
+                        arm=arm, state_type=state_type
+                    ),
+                )
+                for arm in raised_arms
+            ]
             for state_type in (StaticJointState.RAISED, StaticJointState.PARK)
         )
-        return Sequence(nodes=[raising, lowering, parking])
+        torso = self.robot.get_torso_if_specified()
+        straightening = (
+            [
+                JointPositionList(
+                    goal_state=torso.get_joint_state_by_type(StaticJointState.PARK)
+                )
+            ]
+            if torso is not None and torso.has_joint_state_of_type(StaticJointState.PARK)
+            else []
+        )
+        return Sequence(
+            nodes=[
+                Parallel(nodes=[*drawing_back, *straightening]),
+                Parallel(nodes=lowering),
+                parking,
+            ]
+        )
 
     def _stands_out(self, *, arm: Arm) -> bool:
         """
