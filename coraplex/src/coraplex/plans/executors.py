@@ -45,6 +45,7 @@ from coraplex.robot_plans.plan_transformations import (
     MoveStraightNearTheObject,
     HoldTheBaseOnceItStands,
     WalkTheBaseOnItsLegs,
+    WatchTheMeasuredForce,
     WriteTheOdometryInsteadOfCommandingAPose,
 )
 from coraplex.robot_plans.robot_specific_plan_transformations import (
@@ -734,9 +735,15 @@ class RealRobotPlanExecutor(PlanExecutor):
             DriveRobotiqGrippersThroughTheirActionServers(),
             CloseFingersToObjectWidth(),
             DetectWithRoboKudo(),
+            WatchTheMeasuredForce(),
         ],
         kw_only=True,
     )
+    """
+    Differs from :attr:`PlanExecutor.plan_adaptations` in driving the grippers through
+    their drivers' servers, closing them to the width of what they grasp, detecting with
+    RoboKudo and watching the force the robot measures.
+    """
 
     def compile(self, *, statechart: Statechart) -> None:
         """

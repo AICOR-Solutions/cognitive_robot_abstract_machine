@@ -724,6 +724,20 @@ class OperatesGripper(Action, ABC):
 
 
 @dataclass(eq=False, repr=False, kw_only=True)
+class WatchesMeasuredForce(Action, ABC):
+    """
+    An action that watches the force its robot measures while it moves, such as the
+    push back of a part pressed into place, where the robot measures one.
+    """
+
+    robot_measures_force: bool = field(default=False, init=False)
+    """
+    Whether the robot performing the action measures the force it watches, as only a
+    real robot does, as set by the plan transformations configuring the action.
+    """
+
+
+@dataclass(eq=False, repr=False, kw_only=True)
 class ReattachesBranches(Action, ABC):
     """
     An action that moves a branch of the kinematic structure under a new parent in the

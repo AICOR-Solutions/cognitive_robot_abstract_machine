@@ -22,8 +22,10 @@ from cramph.context import StatechartContext
 from cramph.executor import StatechartExecutor
 from cramph.node import StatechartNode
 from giskardpy.motion_control import MotionControl
+from krrood_spatial_math.spatial_types import Vector3
 from giskardpy.motion_statechart import ros2_nodes
 from giskardpy.motion_statechart.ros2_nodes.force_torque_monitor import (
+    ForceDirectionMonitor,
     ForceImpactMonitor,
     ForceTorqueNode,
 )
@@ -82,6 +84,17 @@ def _cases() -> list[NodeRoundTripCase]:
             ForceImpactMonitor,
             lambda world: [
                 ForceImpactMonitor(topic_name=RosName.WRENCH_TOPIC, force_threshold=10)
+            ],
+        ),
+        NodeRoundTripCase(
+            ForceDirectionMonitor,
+            lambda world: [
+                ForceDirectionMonitor(
+                    topic_name=RosName.WRENCH_TOPIC,
+                    direction=Vector3(0, 0, -1),
+                    force_threshold=60,
+                    readings_in_agreement=3,
+                )
             ],
         ),
         NodeRoundTripCase(

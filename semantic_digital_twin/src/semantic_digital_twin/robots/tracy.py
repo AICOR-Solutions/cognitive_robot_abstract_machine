@@ -130,6 +130,27 @@ class TracyParallelGripperCommandTopic(StrEnum):
     RIGHT_GRIPPER = "right_gripper/robotiq_gripper_controller/gripper_cmd"
 
 
+class TracyWrenchTopic(StrEnum):
+    """
+    The topics the force-torque sensors in the Tracy's wrists publish their wrenches on,
+    one per arm, each in its arm's :class:`TracyWrenchFrame`; the arms' drivers
+    broadcast them.
+    """
+
+    LEFT_ARM = "left_arm/force_torque_sensor_broadcaster/wrench"
+    RIGHT_ARM = "right_arm/force_torque_sensor_broadcaster/wrench"
+
+
+class TracyWrenchFrame(StrEnum):
+    """
+    The frames the wrenches on the :class:`TracyWrenchTopic` topics are given in, one
+    per arm, as spelled in the Tracy's URDF.
+    """
+
+    LEFT_ARM = "left_tool0"
+    RIGHT_ARM = "right_tool0"
+
+
 class TracyJoint(JointName):
     """
     Names of the Tracy's commandable connections, as spelled in its URDF.

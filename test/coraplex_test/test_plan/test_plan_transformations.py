@@ -25,7 +25,7 @@ from coraplex.plans.plan_transformation import (
     logger as transformation_logger,
 )
 from coraplex.plans.underspecified import PlanChildChooser
-from coraplex.robot_plans.actions.base import Action, GoalAction
+from coraplex.robot_plans.actions.base import Action, GoalAction, SequentialAction
 from coraplex.robot_plans.actions.composite.facing import FaceAndLookAtAction
 from coraplex.robot_plans.actions.composite.transporting import (
     MoveAndOpenAction,
@@ -59,7 +59,9 @@ from coraplex.robot_plans.plan_transformations import (
     OpenDrawerBeforePickUp,
     ParkArmsAroundPickAndPlaceSteps,
     ParkArmsBeforeFirstAction,
+    WatchTheMeasuredForce,
 )
+from coraplex.robot_plans.mixins import WatchesMeasuredForce
 from cramph.composites import (
     Parallel,
     Sequence,
@@ -1924,3 +1926,70 @@ def test_an_object_without_collision_is_still_held_by_shutting_the_gripper(
 
     assert width_actions_of(plan) == []
     assert len(shutting_goals_of(plan)) == 1
+
+
+# %% watching the force the robot measures
+
+
+@dataclass(eq=False, repr=False, kw_only=True)
+class RaisesTheTorsoWhereForceIsMeasured(WatchesMeasuredForce, SequentialAction):
+    """
+    Raises the torso where its robot measures force, and lowers it otherwise, so a test
+    reads off its steps whether it was told that the robot measures force.
+    """
+
+    def create_steps(self) -> list[StatechartNode]:
+        return [
+            MoveTorsoAction(
+                torso_state=(
+                    TorsoState.HIGH if self.robot_measures_force else TorsoState.LOW
+                )
+            )
+        ]
+
+
+def torso_state_of(plan: RaisesTheTorsoWhereForceIsMeasured) -> TorsoState:
+    """
+    :return: The torso state the expanded plan's one step moves to.
+    """
+    [torso_move] = steps_of(plan)
+    return torso_move.torso_state
+
+
+def test_an_action_watches_the_measured_force_on_the_real_robot(pr2_apartment_context):
+    """
+    The real robot measures force, so its executor tells every action that watches it.
+    """
+    world, view, extensions = pr2_apartment_context
+    plan = rewritten(
+        RaisesTheTorsoWhereForceIsMeasured(),
+        extensions,
+        executor_for=robot_executor,
+    )
+    assert plan.robot_measures_force
+    assert torso_state_of(plan) is TorsoState.HIGH
+
+
+def test_an_action_watches_no_force_in_a_simulation(pr2_apartment_context):
+    """
+    A simulation measures no force, so an action watching it is not told otherwise.
+    """
+    world, view, extensions = pr2_apartment_context
+    plan = rewritten(RaisesTheTorsoWhereForceIsMeasured(), extensions)
+    assert not plan.robot_measures_force
+    assert torso_state_of(plan) is TorsoState.LOW
+
+
+def test_watching_the_measured_force_is_offered_as_a_plan_transformation(
+    pr2_apartment_context,
+):
+    """
+    Any executor of a robot that measures force can offer it like any other.
+    """
+    world, view, extensions = pr2_apartment_context
+    plan = rewritten(
+        RaisesTheTorsoWhereForceIsMeasured(),
+        extensions,
+        plan_transformations=[WatchTheMeasuredForce()],
+    )
+    assert plan.robot_measures_force

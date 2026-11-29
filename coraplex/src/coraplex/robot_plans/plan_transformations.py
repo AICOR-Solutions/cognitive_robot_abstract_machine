@@ -53,7 +53,11 @@ from coraplex.robot_plans.actions.core.robot_body import (
 from coraplex.plans.held_objects import ObjectRisesWithTheHand
 from coraplex.plans.held_bases import BaseHeldWhereItStands
 from coraplex.plans.context_extensions import WalkingBasesHeld
-from coraplex.robot_plans.mixins import MovesToolCenterPoint, ReattachesBranches
+from coraplex.robot_plans.mixins import (
+    MovesToolCenterPoint,
+    ReattachesBranches,
+    WatchesMeasuredForce,
+)
 from cramph.composites import Sequence, StatementNode
 from cramph.node import StatechartNode
 from giskardpy.motion_statechart.tasks.drive_tasks import (
@@ -734,6 +738,20 @@ class DetectWithRoboKudo(ConfigurationTransformation[DetectAction]):
 
     def apply(self, *, plan_node: DetectAction) -> None:
         plan_node.perception_source = PerceptionSource.ROBOKUDO
+
+
+@dataclass(kw_only=True)
+class WatchTheMeasuredForce(ConfigurationTransformation[WatchesMeasuredForce]):
+    """
+    Has every action that can watch the force its robot measures watch it, where the
+    robot measures it, which no simulation does.
+    """
+
+    def is_applicable(self, *, plan_node: WatchesMeasuredForce) -> bool:
+        return True
+
+    def apply(self, *, plan_node: WatchesMeasuredForce) -> None:
+        plan_node.robot_measures_force = True
 
 
 @dataclass(kw_only=True)
