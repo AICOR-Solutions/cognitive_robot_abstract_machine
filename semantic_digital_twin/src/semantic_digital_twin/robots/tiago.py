@@ -9,7 +9,7 @@ import os
 from abc import ABC, abstractmethod
 from collections import defaultdict
 from dataclasses import dataclass, field
-from enum import StrEnum
+from enum import Enum, StrEnum
 from importlib.resources import files
 from pathlib import Path
 from typing_extensions import Self
@@ -971,23 +971,50 @@ class TiagoMujocoRightGripper(
         )
 
 
+class TiagoMujocoArmPosture(Enum):
+    """
+    The postures of each arm of the Tiago of MuJoCo's model, as the values of its seven
+    arm joints from the shoulder out. MuJoCo's model mirrors the right arm's frames, so
+    one set of values gives both arms postures that mirror each other.
+    """
+
+    PARK = (0.27, -1.07, 1.5, 1.96, -2.0, 1.2, 0.5)
+    """
+    Folded in front of the body, the hand pointing down.
+    """
+
+    RAISED = (0.15, -1.13, 1.36, 1.85, -1.91, 1.35, 0.45)
+    """
+    The parked hand drawn 2 cm toward the body and 6 cm up, as high as it rises pointing
+    down while the shoulder and wrist stay off their limits.
+    """
+
+    @classmethod
+    def joint_states(cls, *, arm: Arm, side: str) -> list[JointState]:
+        """
+        :param arm: One of the robot's arms.
+        :param side: ``left`` or ``right``, naming the states.
+        :return: The arm's parked and raised states.
+        """
+        return [
+            JointState.from_mapping(
+                name=PrefixedName(
+                    f"{side}_arm_{posture.name.lower()}", prefix=arm.name.name
+                ),
+                mapping=dict(zip(arm.active_connections, posture.value)),
+                state_type=StaticJointState[posture.name],
+            )
+            for posture in cls
+        ]
+
+
 @dataclass(eq=False)
 class TiagoMujocoLeftArm(Arm[TiagoMujocoLeftGripper], ServoedByItsMujocoModel):
     def setup_hardware_interfaces(self):
         pass
 
     def setup_joint_states(self) -> list[JointState]:
-        arm_park = JointState.from_mapping(
-            name=PrefixedName("left_arm_park", prefix=self.name.name),
-            mapping=dict(
-                zip(
-                    self.active_connections,
-                    [0.27, -1.07, 1.5, 1.96, -2.0, 1.2, 0.5],
-                )
-            ),
-            state_type=StaticJointState.PARK,
-        )
-        return [arm_park]
+        return TiagoMujocoArmPosture.joint_states(arm=self, side="left")
 
     @classmethod
     def setup_default_configuration_in_world_below_robot_root(
@@ -1009,17 +1036,7 @@ class TiagoMujocoRightArm(Arm[TiagoMujocoRightGripper], ServoedByItsMujocoModel)
         pass
 
     def setup_joint_states(self) -> list[JointState]:
-        arm_park = JointState.from_mapping(
-            name=PrefixedName("right_arm_park", prefix=self.name.name),
-            mapping=dict(
-                zip(
-                    self.active_connections,
-                    [0.27, -1.07, 1.5, 1.96, -2.0, 1.2, 0.5],
-                )
-            ),
-            state_type=StaticJointState.PARK,
-        )
-        return [arm_park]
+        return TiagoMujocoArmPosture.joint_states(arm=self, side="right")
 
     @classmethod
     def setup_default_configuration_in_world_below_robot_root(
