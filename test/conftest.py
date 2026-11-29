@@ -40,6 +40,7 @@ try:
     from semantic_digital_twin.robots.garmi import Garmi
 except ImportError:
     Garmi = None
+from semantic_digital_twin.robots.franka_mobile_fr3_duo import FrankaMobileFR3Duo
 
 from .sampling import SAMPLING_SEED
 
@@ -484,6 +485,7 @@ def supported_abstract_robots():
         MMPDresden,
         DAiSy,
         Garmi,
+        FrankaMobileFR3Duo,
     ]
 
 

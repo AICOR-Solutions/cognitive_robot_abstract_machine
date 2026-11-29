@@ -1,3 +1,8 @@
+"""
+Sets up the ROS 2 workspace CRAM builds on: the system packages it needs, the
+repositories cloned into it and their colcon build.
+"""
+
 import subprocess
 import os
 import shutil
@@ -127,7 +132,16 @@ class GitManager:
                 subprocess.run(
                     ["git", "-C", repo_path, "checkout", "--", edit.path], check=True
                 )
-            subprocess.run(["git", "-C", repo_path, "pull"], check=True)
+            on_a_branch = (
+                subprocess.run(
+                    ["git", "-C", repo_path, "symbolic-ref", "--quiet", "HEAD"],
+                    stdout=subprocess.DEVNULL,
+                ).returncode
+                == 0
+            )
+            # A checkout of a tag stays at the tag; only a branch has anything to pull.
+            if on_a_branch:
+                subprocess.run(["git", "-C", repo_path, "pull"], check=True)
         else:
             print(f"{bcolors.OKGREEN}Cloning {repo.name}...{bcolors.ENDC}")
             subprocess.run(
@@ -313,6 +327,13 @@ def main():
             "https://github.com/geriatronics/garmi_description.git",
             "main",
             "garmi_description",
+        ),
+        # Pinned to a release tag, so the link names the Mobile FR3 Duo's annotation
+        # is anchored on stay as they are.
+        Repository(
+            "https://github.com/frankarobotics/franka_description.git",
+            "2.9.0",
+            "franka_description",
         ),
         Repository(
             "https://github.com/pal-robotics/pmb2_robot.git",
