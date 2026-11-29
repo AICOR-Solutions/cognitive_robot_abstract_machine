@@ -72,6 +72,70 @@ def test_a_mounted_robot_is_moved_across_the_floor_by_its_own_drive(mounted_tiag
     assert mounted_tiago.drive is mounted_tiago.root.parent_connection
 
 
+# %% postures
+
+
+def arm_on_side(robot: TiagoMujoco, side: str):
+    """
+    :return: The robot's arm on the side, ``Left`` or ``Right``.
+    """
+    [arm] = [arm for arm in robot.all_arms if side in type(arm).__name__]
+    return arm
+
+
+def tool_pose_in_posture(robot: TiagoMujoco, side: str, posture: StaticJointState):
+    """
+    :return: The tool frame's pose in the robot's root, the arm on the side in the
+        posture.
+    """
+    arm = arm_on_side(robot, side)
+    arm.get_joint_state_by_type(posture).apply_to(robot._world)
+    return robot._world.compute_forward_kinematics_np(
+        robot.root, arm.end_effector.tool_frame
+    )
+
+
+@pytest.mark.parametrize("posture", [StaticJointState.PARK, StaticJointState.RAISED])
+def test_the_right_arm_takes_the_mirror_image_of_the_left_arms_posture(
+    mounted_tiago, posture
+):
+    """
+    The right hand stands where the left one would seen in a mirror through the robot's
+    middle, pointing the mirrored way.
+    """
+    mirror = np.diag([1.0, -1.0, 1.0])
+    left = tool_pose_in_posture(mounted_tiago, "Left", posture)
+    right = tool_pose_in_posture(mounted_tiago, "Right", posture)
+
+    assert right[:3, 3] == pytest.approx(mirror @ left[:3, 3], abs=0.005)
+    assert right[:3, :3] == pytest.approx(mirror @ left[:3, :3] @ mirror, abs=0.01)
+
+
+def test_the_raised_hand_stands_above_the_parked_one_and_no_farther_out(mounted_tiago):
+    """
+    Raising draws a hand that reached over a table back above the table's height before
+    it is lowered into its parked place beside it.
+    """
+    parked = tool_pose_in_posture(mounted_tiago, "Left", StaticJointState.PARK)
+    raised = tool_pose_in_posture(mounted_tiago, "Left", StaticJointState.RAISED)
+
+    assert raised[2, 3] - parked[2, 3] > 0.05
+    assert raised[0, 3] <= parked[0, 3]
+
+
+def test_the_raised_posture_keeps_every_arm_joint_off_its_limits(mounted_tiago):
+    """
+    A posture on a joint's limit leaves the joint no room to hold it against a push.
+    """
+    for arm in mounted_tiago.all_arms:
+        raised = arm.get_joint_state_by_type(StaticJointState.RAISED)
+        for connection, position in zip(raised.connections, raised.target_values):
+            limits = connection.raw_dof.limits
+            assert (
+                limits.lower.position + 0.02 < position < limits.upper.position - 0.02
+            )
+
+
 # %% what drives it
 
 
