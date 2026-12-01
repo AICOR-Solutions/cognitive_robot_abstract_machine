@@ -11,8 +11,13 @@ from abc import ABC, abstractmethod
 
 from itertools import combinations
 
+from typing_extensions import ClassVar
+
 import krrood.symbolic_math.symbolic_math as sm
 from giskardpy.motion_statechart.context import MotionControlContext
+from giskardpy.motion_statechart.tasks.self_collision_templates import (
+    SelfCollisionConstraintTemplates,
+)
 from krrood.patterns.classproperty import classproperty
 from cramph.node import EndedByOwner, SucceedsOnObservingTrue
 from cramph.context import ContextExtension
@@ -605,6 +610,15 @@ class _SelfCollisionAvoidanceTask(_CollisionAvoidanceTask):
     Every combination of collision groups this task avoids contacts of, in order.
     """
 
+    constraint_templates: ClassVar[SelfCollisionConstraintTemplates] = (
+        SelfCollisionConstraintTemplates()
+    )
+    """
+    The templates of the constrained expressions, shared by every self collision
+    avoidance task of the process, so that a controller set-up reuses what an earlier
+    one built and differentiated.
+    """
+
     def create_self_collision_matrix(self) -> CollisionMatrix:
         """
         Creates a collision matrix that contains all body combinations except those that
@@ -667,24 +681,25 @@ class _SelfCollisionAvoidanceTask(_CollisionAvoidanceTask):
         return super().build()
 
     def build_artifacts(self) -> MotionNodeArtifacts:
+        """
+        :return: One inequality constraint per avoided contact that keeps its distance
+            above its buffer zone distance, and an observation that is True while no
+            contact is violated. The constrained expression of a contact is an
+            instance of the template :attr:`constraint_templates` keeps for the
+            kinematic chain between its groups.
+        """
         artifacts = MotionNodeArtifacts()
         manager = self.collision_variable_manager
         for contact in self.avoided_contacts:
             group_a = contact.combination.group_a
             group_b = contact.combination.group_b
-            group_b_T_group_a = (
-                self.context.world.compose_forward_kinematics_expression(
-                    group_b.root, group_a.root
-                )
-            )
-            group_b_P_point_on_a = (
-                group_b_T_group_a @ manager.get_group_a_P_point_on_a_symbol(contact)
-            )
-            group_b_V_point_on_b_to_point_on_a = (
-                group_b_P_point_on_a - manager.get_group_b_P_point_on_b_symbol(contact)
-            )
             group_b_V_contact_normal = manager.get_group_b_V_contact_normal_symbol(
                 contact
+            )
+            template = self.constraint_templates.get_template(
+                world=self.context.world,
+                root_of_group_a=group_a.root,
+                root_of_group_b=group_b.root,
             )
             artifacts.constraints.add_inequality_constraint(
                 name=f"{group_a.root.name}/{group_b.root.name}/{contact.rank}",
@@ -696,8 +711,17 @@ class _SelfCollisionAvoidanceTask(_CollisionAvoidanceTask):
                 quadratic_weight=self._weight_while_close(
                     contact_normal=group_b_V_contact_normal
                 ),
-                task_expression=group_b_V_contact_normal
-                @ group_b_V_point_on_b_to_point_on_a,
+                task_expression=template.instantiate(
+                    arguments=SelfCollisionConstraintTemplates.contact_variables(
+                        group_a_P_point_on_a=manager.get_group_a_P_point_on_a_symbol(
+                            contact
+                        ),
+                        group_b_P_point_on_b=manager.get_group_b_P_point_on_b_symbol(
+                            contact
+                        ),
+                        group_b_V_contact_normal=group_b_V_contact_normal,
+                    )
+                ),
             )
         artifacts.observation = self._none_violated()
         return artifacts

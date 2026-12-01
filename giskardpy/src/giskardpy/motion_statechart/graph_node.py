@@ -183,14 +183,15 @@ class MotionStatechartNode(StatechartNode):
             constraints depend on but cannot move.
         """
         artifacts = self.artifacts
-        in_constraints = frozenset(
-            degree_of_freedom
-            for constraint in [
-                *artifacts.constraints.equality_constraints,
-                *artifacts.constraints.inequality_constraints,
-            ]
-            for degree_of_freedom in WorldAccess.degrees_of_freedom_in_expression(
-                expression=constraint.expression
+        constraints = [
+            *artifacts.constraints.equality_constraints,
+            *artifacts.constraints.inequality_constraints,
+        ]
+        in_constraints = WorldAccess.degrees_of_freedom_in_expression(
+            expression=(
+                sm.Vector([constraint.expression for constraint in constraints])
+                if constraints
+                else None
             )
         )
         moved = in_constraints & frozenset(

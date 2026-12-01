@@ -8,6 +8,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from functools import cached_property
+from itertools import groupby
 from typing_extensions import Callable, TYPE_CHECKING
 
 import numpy as np
@@ -251,9 +252,7 @@ class IntegralStrategy(ExpressionEnforcementStrategy):
         if len(self.constraints) == 0:
             return sm.Matrix()
         jacobian = (
-            sm.Vector([c.expression for c in self.constraints]).jacobian(
-                variables=self.position_variables
-            )
+            self._jacobian_of_expressions()
             * self.qp_controller_config.control_time_step.total_seconds()
         )
         return sm.hstack(
@@ -264,6 +263,43 @@ class IntegralStrategy(ExpressionEnforcementStrategy):
                 )
             ]
         )
+
+    def _jacobian_of_expressions(self) -> Matrix:
+        """
+        :return: The Jacobian of the constraint expressions with respect to the
+            position variables, one row per constraint. Where an expression is a
+            template instance, its row is the Jacobian the instance keeps; then every
+            row is differentiated in forward mode, block by block, which stacks to the
+            Jacobian of all expressions differentiated at once in forward mode.
+        """
+        if all(c.expression_template_instance is None for c in self.constraints):
+            return sm.Vector([c.expression for c in self.constraints]).jacobian(
+                variables=self.position_variables
+            )
+        position_variables = [
+            degree_of_freedom.variables.position
+            for degree_of_freedom in self.degrees_of_freedom
+        ]
+        blocks = []
+        for is_template_instance, constraints in groupby(
+            self.constraints,
+            key=lambda constraint: constraint.expression_template_instance is not None,
+        ):
+            if is_template_instance:
+                blocks.extend(
+                    constraint.expression_template_instance.jacobian(
+                        variables=position_variables
+                    )
+                    for constraint in constraints
+                )
+                continue
+            blocks.append(
+                sm.Vector([c.expression for c in constraints]).jacobian(
+                    variables=position_variables,
+                    mode=sm.DifferentiationMode.FORWARD,
+                )
+            )
+        return sm.vstack(blocks)
 
     def create_slack_matrix(self) -> Matrix:
         """

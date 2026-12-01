@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from krrood.symbolic_math.symbolic_math import Scalar
+from krrood.symbolic_math.symbolic_math import SymbolicMathType
 from semantic_digital_twin.world_description.degree_of_freedom import (
     DegreeOfFreedom,
     DegreeOfFreedomVariable,
@@ -59,7 +59,7 @@ class WorldAccess:
 
     @staticmethod
     def degrees_of_freedom_in_expression(
-        *, expression: Scalar | None
+        *, expression: SymbolicMathType | None
     ) -> frozenset[DegreeOfFreedom]:
         """
         :param expression: A symbolic expression, or None.

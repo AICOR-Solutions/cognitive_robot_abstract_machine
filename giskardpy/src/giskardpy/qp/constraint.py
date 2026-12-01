@@ -15,6 +15,7 @@ from krrood.symbolic_math.symbolic_math import Scalar
 
 if TYPE_CHECKING:
     from giskardpy.qp.enforcement_strategy import EnforcementStrategy
+    from giskardpy.qp.expression_templates import ExpressionTemplateInstance
 
 
 LargeNumber = 1e4
@@ -81,6 +82,12 @@ class GiskardConstraint(ABC):
     upper_slack_limit: sm.ScalarData = field(default=LargeNumber)
     """
     How far the constraint may be violated above its bound.
+    """
+
+    expression_template_instance: ExpressionTemplateInstance | None = None
+    """
+    The template instance whose expression :attr:`expression` is, which keeps its
+    Jacobian across controller set-ups; None for an expression built on its own.
     """
 
     @abstractmethod
