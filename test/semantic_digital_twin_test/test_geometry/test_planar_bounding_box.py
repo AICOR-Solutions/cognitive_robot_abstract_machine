@@ -1,11 +1,11 @@
 import numpy as np
 import pytest
-from random_events.interval import closed
-from random_events.product_algebra import Event, SimpleEvent
+from krrood.random_events.interval import closed
+from krrood.random_events.product_algebra import Event, SimpleEvent
 
 from semantic_digital_twin.datastructures.prefixed_name import PrefixedName
 from semantic_digital_twin.datastructures.variables import SpatialVariables
-from semantic_digital_twin.spatial_types import HomogeneousTransformationMatrix, Point2
+from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix, Point2
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.connections import FixedConnection
 from semantic_digital_twin.world_description.geometry import PlanarBoundingBox

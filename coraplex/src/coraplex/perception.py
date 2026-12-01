@@ -1,3 +1,8 @@
+"""
+Perception for robot plans: the queries a plan asks, the detections answering them, and
+the interfaces and statechart task that perceive through the world or RoboKudo.
+"""
+
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
@@ -6,7 +11,14 @@ from datetime import timedelta
 
 import numpy as np
 
+from krrood.patterns.classproperty import classproperty
+from cramph.node import EndedByOwner, FailsOnObservingFalse
+from cramph.context import ContextExtension
+from cramph.data_types import ObservationStateValue
+from cramph.node import StatechartNode
+from giskardpy.motion_statechart.ros_context import RosContextExtension
 from krrood.adapters.json_serializer import SubclassJSONSerializer, from_json, to_json
+from rclpy.action import ActionClient
 from rclpy.node import Node
 from semantic_digital_twin.adapters.world_entity_kwargs_tracker import (
     WorldEntityWithIDKwargsTracker,
@@ -14,11 +26,11 @@ from semantic_digital_twin.adapters.world_entity_kwargs_tracker import (
 from semantic_digital_twin.reasoning.robot_predicates import VisibleTo
 from semantic_digital_twin.robots.robot_parts import AbstractRobot
 from semantic_digital_twin.semantic_annotations.mixins import IsPerceivable
-from semantic_digital_twin.spatial_types import (
+from krrood_spatial_math.spatial_types import (
     HomogeneousTransformationMatrix,
     RotationMatrix,
 )
-from semantic_digital_twin.spatial_types.spatial_types import Pose, Point3
+from krrood_spatial_math.spatial_types import Pose, Point3
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.geometry import VolumetricBoundingBox
 from semantic_digital_twin.world_description.world_entity import (
@@ -26,18 +38,15 @@ from semantic_digital_twin.world_description.world_entity import (
     SemanticAnnotation,
     Body,
 )
-from typing_extensions import Any, Dict, Optional, Self, Type, List, TYPE_CHECKING
+from typing_extensions import Any, Self, TYPE_CHECKING
 
-from coraplex.datastructures.enums import ExecutionType
+from coraplex.datastructures.enums import PerceptionSource
 from coraplex.exceptions import (
     AmbiguousDetection,
-    NothingDetected,
     PerceivedObjectNotInWorld,
     PerceptionSourceUnavailable,
     UnidentifiedDetections,
-    UnknownExecutionType,
 )
-from coraplex.ros import create_action_client
 
 if TYPE_CHECKING:
     from robokudo_msgs.msg import ObjectDesignator
@@ -50,7 +59,7 @@ Name of the action RoboKudo answers perception queries on.
 # %% queries
 
 
-@dataclass
+@dataclass(kw_only=True)
 class PerceptionQuery(SubclassJSONSerializer):
     """
     What to look for and where.
@@ -59,7 +68,7 @@ class PerceptionQuery(SubclassJSONSerializer):
     reference and resolved against the world on the receiving side.
     """
 
-    semantic_annotation: Type[SemanticAnnotation]
+    semantic_annotation: type[SemanticAnnotation]
     """
     The semantic annotation for which to perceive.
     """
@@ -87,7 +96,7 @@ class PerceptionQuery(SubclassJSONSerializer):
     existing orientation is kept. See :meth:`Detection.apply_to`.
     """
 
-    def from_world(self) -> List[Body]:
+    def from_world(self) -> list[Body]:
         """
         Answer this query from the world model alone.
 
@@ -115,7 +124,7 @@ class PerceptionQuery(SubclassJSONSerializer):
             if VisibleTo(entity=body, camera=robot_camera)()
         ]
 
-    def to_json(self, **kwargs) -> Dict[str, Any]:
+    def to_json(self, **kwargs) -> dict[str, Any]:
         result = super().to_json(**kwargs)
         result["semantic_annotation"] = to_json(self.semantic_annotation, **kwargs)
         result["region"] = to_json(self.region, **kwargs)
@@ -124,12 +133,12 @@ class PerceptionQuery(SubclassJSONSerializer):
         return result
 
     @classmethod
-    def _from_json(cls, data: Dict[str, Any], **kwargs) -> Self:
-        tracker = WorldEntityWithIDKwargsTracker.from_kwargs(kwargs)
+    def _from_json(cls, *, data: dict[str, Any], **kwargs) -> Self:
+        tracker = WorldEntityWithIDKwargsTracker.from_kwargs(from_json_kwargs=kwargs)
         return cls(
             semantic_annotation=from_json(data["semantic_annotation"], **kwargs),
             region=from_json(data["region"], **kwargs),
-            robot=tracker.get(from_json(data["robot_id"])),
+            robot=tracker.get(key=from_json(data["robot_id"])),
             world=kwargs["world"],
             trust_detected_orientation=data.get("trust_detected_orientation", True),
         )
@@ -138,13 +147,13 @@ class PerceptionQuery(SubclassJSONSerializer):
 # %% detections
 
 
-@dataclass
+@dataclass(kw_only=True)
 class Detection:
     """
     One object reported by a perception source.
     """
 
-    semantic_annotation: Type[SemanticAnnotation]
+    semantic_annotation: type[SemanticAnnotation]
     """
     The annotation the perception source identified the object as.
     """
@@ -155,8 +164,8 @@ class Detection:
     """
 
     def apply_to(
-        self, world: World, trust_orientation: bool = True
-    ) -> List[IsPerceivable]:
+        self, *, world: World, trust_orientation: bool = True
+    ) -> list[IsPerceivable]:
         """
         Write this detection into ``world``, moving the perceived body to where it was
         seen.
@@ -170,14 +179,14 @@ class Detection:
         :raises PerceivedObjectNotInWorld: If the world holds no such annotation.
         :raises AmbiguousDetection: If the annotation describes more than one body.
         """
-        matching_annotations = self.resolve_annotations(world)
+        matching_annotations = self.resolve_annotations(world=world)
         matching_annotation = matching_annotations[0]
         body = matching_annotation.root
         robot = world.get_semantic_annotations_by_type(AbstractRobot)[0]
 
         # Foundation Pose may return a upside down pose. this detects and fixes it by rotation around x by 180 degree
         detected_global_pose = world.transform(self.pose, world.root).homogeneous_matrix
-        detected_global_pose = self._with_z_up_and_x_towards(
+        detected_global_pose = self._frame_with_z_up_and_x_towards(
             root_T_frame=detected_global_pose,
             root_P_target=robot.root.global_transform.position,
         )
@@ -199,8 +208,8 @@ class Detection:
         return matching_annotations
 
     @staticmethod
-    def _with_z_up_and_x_towards(
-        root_T_frame: HomogeneousTransformationMatrix, root_P_target: Point3
+    def _frame_with_z_up_and_x_towards(
+        *, root_T_frame: HomogeneousTransformationMatrix, root_P_target: Point3
     ) -> HomogeneousTransformationMatrix:
         """
         Return ``root_T_frame`` rotated by 180° around its own axes so that its z axis
@@ -223,7 +232,7 @@ class Detection:
             yaw=np.pi if flip_x and not flip_z else 0,
         )
 
-    def resolve_annotations(self, world: World) -> List[IsPerceivable]:
+    def resolve_annotations(self, *, world: World) -> list[IsPerceivable]:
         """
         Find the annotations in ``world`` that this detection identified.
 
@@ -238,10 +247,14 @@ class Detection:
         """
         candidates = world.get_semantic_annotations_by_type(self.semantic_annotation)
         if not candidates:
-            raise PerceivedObjectNotInWorld(self.semantic_annotation)
+            raise PerceivedObjectNotInWorld(
+                semantic_annotation=self.semantic_annotation
+            )
         bodies = {annotation.root for annotation in candidates}
         if len(bodies) > 1:
-            raise AmbiguousDetection(self.semantic_annotation, len(bodies))
+            raise AmbiguousDetection(
+                semantic_annotation=self.semantic_annotation, body_count=len(bodies)
+            )
         return candidates
 
 
@@ -254,70 +267,56 @@ class PerceptionInterface(ABC):
     """
 
     @abstractmethod
-    def detect(
-        self, query: PerceptionQuery, accept_first_if_multiple: bool = False
-    ) -> Detection:
+    def look_for(self, *, query: PerceptionQuery) -> list[Detection]:
         """
-        Answer a perception query.
+        Report every object this source sees for a perception query.
+
+        :param query: What to look for and where.
+        :return: One detection per object seen, empty when the source saw nothing.
+        """
+
+    def detect(
+        self, *, query: PerceptionQuery, accept_first_if_multiple: bool = False
+    ) -> Detection | None:
+        """
+        Answer a perception query with the one object it asked about.
 
         :param query: What to look for and where.
         :param accept_first_if_multiple: Whether several candidates may be resolved by
             taking the first one. When False, several candidates raise
             :class:`~coraplex.exceptions.UnidentifiedDetections` instead of being chosen
             between.
-        :return: The object this source saw.
-        :raises NothingDetected: If the source saw nothing.
+        :return: The object this source saw, None when it saw nothing.
         :raises UnidentifiedDetections: If several candidates were seen and none of them
             may be picked.
         """
-
-    @staticmethod
-    def narrow_to_single_detection(
-        detections: List[Detection],
-        query: PerceptionQuery,
-        accept_first_if_multiple: bool,
-    ) -> Detection:
-        """
-        Reduce what a source saw to the one detection a query is answered with.
-
-        :param detections: What the source reported for the query.
-        :param query: The query that was answered.
-        :param accept_first_if_multiple: Whether several candidates may be resolved by
-            taking the first one. When False, several candidates raise
-            :class:`~coraplex.exceptions.UnidentifiedDetections` instead of being chosen
-            between.
-        :return: The single detection the query is answered with.
-        :raises NothingDetected: If the source saw nothing.
-        :raises UnidentifiedDetections: If several candidates were seen and none of them
-            may be picked.
-        """
+        detections = self.look_for(query=query)
         if not detections:
-            raise NothingDetected(query.semantic_annotation)
+            return None
         if len(detections) > 1 and not accept_first_if_multiple:
-            raise UnidentifiedDetections(query.semantic_annotation, len(detections))
+            raise UnidentifiedDetections(
+                semantic_annotation=query.semantic_annotation,
+                candidate_count=len(detections),
+            )
         return detections[0]
 
     @staticmethod
-    def for_execution_type(
-        execution_type: Optional[ExecutionType], ros_node: Optional[Node] = None
+    def from_source(
+        *, source: PerceptionSource, ros_node: Node | None = None
     ) -> PerceptionInterface:
         """
-        Pick the source that matches how the plan is being executed.
-
-        :param execution_type: Whether the plan drives the real robot or a simulated
-            one; None when nothing is executing the plan.
-        :param ros_node: Node a real source reaches its perception pipeline through.
+        :param source: The kind of source that answers the queries.
+        :param ros_node: Node a RoboKudo pipeline is reached through.
         :return: The source to answer queries with.
-        :raises UnknownExecutionType: If nothing is executing the plan.
         """
-        if execution_type is None:
-            raise UnknownExecutionType(execution_type)
-        if execution_type == ExecutionType.REAL:
-            return RoboKudoPerception(ros_node=ros_node)
-        return WorldPerception()
+        match source:
+            case PerceptionSource.WORLD_MODEL:
+                return WorldPerception()
+            case PerceptionSource.ROBOKUDO:
+                return RoboKudoPerception(ros_node=ros_node)
 
 
-@dataclass
+@dataclass(kw_only=True)
 class WorldPerception(PerceptionInterface):
     """
     Source that reads the objects straight out of the world model.
@@ -327,16 +326,14 @@ class WorldPerception(PerceptionInterface):
     already holds.
     """
 
-    def detect(
-        self, query: PerceptionQuery, accept_first_if_multiple: bool = False
-    ) -> Detection:
+    def look_for(self, *, query: PerceptionQuery) -> list[Detection]:
         annotation_by_body = {}
         for annotation in query.world.get_semantic_annotations_by_type(
             query.semantic_annotation
         ):
             annotation_by_body.setdefault(annotation.root, type(annotation))
 
-        detections = [
+        return [
             Detection(
                 semantic_annotation=annotation_by_body[body], pose=body.global_pose
             )
@@ -344,12 +341,8 @@ class WorldPerception(PerceptionInterface):
             if body in annotation_by_body
         ]
 
-        return self.narrow_to_single_detection(
-            detections, query, accept_first_if_multiple
-        )
 
-
-@dataclass
+@dataclass(kw_only=True)
 class RoboKudoPerception(PerceptionInterface):
     """
     Source that asks a running RoboKudo pipeline over its query action.
@@ -370,38 +363,33 @@ class RoboKudoPerception(PerceptionInterface):
     How long to wait for the action server before giving up.
     """
 
-    def detect(
-        self, query: PerceptionQuery, accept_first_if_multiple: bool = False
-    ) -> Detection:
+    def look_for(self, *, query: PerceptionQuery) -> list[Detection]:
         # RoboKudo's messages only exist where its pipeline is installed, so they are
         # imported here rather than at module level: reading the world in simulation must
         # not depend on them.
         from robokudo_msgs.action import Query
         from robokudo_msgs.msg import ObjectDesignator
 
-        client = create_action_client(self.action_name, Query, self.ros_node)
+        client = ActionClient(self.ros_node, Query, self.action_name)
         if not client.wait_for_server(timeout_sec=self.server_timeout.total_seconds()):
             client.destroy()
-            raise PerceptionSourceUnavailable(self.action_name)
+            raise PerceptionSourceUnavailable(action_name=self.action_name)
 
         goal = Query.Goal(
             obj=ObjectDesignator(type=query.semantic_annotation.__name__.lower())
         )
         result = client.send_goal(goal).result
         client.destroy()
-        detections = [
-            self._to_detection(designator, query)
+        return [
+            self._to_detection(designator=designator, query=query)
             for designator in result.res
-            if designator.pose and self._can_be_requested_object(designator, query)
+            if designator.pose
+            and self._can_be_requested_object(designator=designator, query=query)
         ]
-
-        return self.narrow_to_single_detection(
-            detections, query, accept_first_if_multiple
-        )
 
     @staticmethod
     def _can_be_requested_object(
-        designator: ObjectDesignator, query: PerceptionQuery
+        *, designator: ObjectDesignator, query: PerceptionQuery
     ) -> bool:
         """
         Whether a reported designator could be the object the query asked for.
@@ -422,7 +410,7 @@ class RoboKudoPerception(PerceptionInterface):
         )
 
     def _to_detection(
-        self, designator: ObjectDesignator, query: PerceptionQuery
+        self, *, designator: ObjectDesignator, query: PerceptionQuery
     ) -> Detection:
         """
         Convert one RoboKudo object designator into a detection.
@@ -447,20 +435,17 @@ class RoboKudoPerception(PerceptionInterface):
                 pose_stamped.pose.orientation.z,
                 pose_stamped.pose.orientation.w,
                 reference_frame=self._reported_frame(
-                    pose_stamped.header.frame_id, query.world
+                    frame_id=pose_stamped.header.frame_id, world=query.world
                 ),
             ),
         )
 
     @staticmethod
-    def _reported_frame(frame_id: str, world: World) -> KinematicStructureEntity:
+    def _reported_frame(*, frame_id: str, world: World) -> KinematicStructureEntity:
         """
-        The body a reported transform frame names.
-
-        A frame identifier carries no namespace, so an unnamespaced body of that name is
-        the frame it refers to. Models merged into the world keep their own namespace,
-        and a link one of them happens to carry the same name under only answers where
-        nothing else does.
+        The body a reported transform frame names: the unnamespaced body of that name,
+        since a frame identifier carries no namespace, or else the only body of that
+        name, such as a link of a model merged into the world.
 
         :param frame_id: The transform frame the perception source reported in.
         :param world: The world holding the frame.
@@ -477,3 +462,100 @@ class RoboKudoPerception(PerceptionInterface):
         if len(unnamespaced) == 1:
             return unnamespaced[0]
         return world.get_kinematic_structure_entity_by_name(frame_id)
+
+
+# %% perceiving inside the motion chart
+
+
+@dataclass(eq=False, repr=False, kw_only=True)
+class PerceptionTask(EndedByOwner, FailsOnObservingFalse, StatechartNode):
+    """
+    Statechart node that answers a perception query and writes what it saw into the
+    world.
+
+    The node moves nothing, so it adds no motion constraints and its owner decides when
+    it succeeded, like a task of a motion. The query is answered on the node's first tick,
+    so the whole detection takes one tick however long the source needs to reply, and the
+    node then observes ``TRUE`` so the surrounding sequence continues. A source that saw
+    nothing makes it observe ``FALSE``, which fails it, so a surrounding
+    :class:`~cramph.composites.TryInOrder` can go and look somewhere else.
+
+    .. warning:: That tick blocks until the source replies, which on the real robot holds
+        up the control loop for as long as the pipeline takes to answer.
+    """
+
+    query: PerceptionQuery
+    """
+    What to look for and where.
+    """
+
+    answered_by: PerceptionSource
+    """
+    Which kind of source answers the query.
+
+    Carried by the node rather than read from the context, because on the real robot the
+    chart is answered in the controller's process, whose context does not say how the
+    plan is executed.
+    """
+
+    perception_source: PerceptionInterface | None = field(init=False, default=None)
+    """
+    The source answering the query, resolved during :meth:`set_up`.
+    """
+
+    _observation: ObservationStateValue | None = field(
+        init=False, default=None, repr=False
+    )
+    """
+    The observation this node keeps once the query has been answered, None before that.
+    """
+
+    accept_first_if_multiple: bool = False
+    """
+    Whether several candidates may be resolved by taking the first one.
+
+    When False, several candidates raise
+    :class:`~coraplex.exceptions.UnidentifiedDetections` instead of being chosen between.
+    """
+
+    @classproperty
+    def required_context_extensions(cls) -> tuple[type[ContextExtension], ...]:
+        return super().required_context_extensions + (RosContextExtension,)
+
+    def set_up(self) -> None:
+        """
+        Extends :meth:`~cramph.node.StatechartNode.set_up` by choosing the
+        :attr:`perception_source` that answers for :attr:`answered_by`.
+        """
+        super().set_up()
+        self.perception_source = PerceptionInterface.from_source(
+            source=self.answered_by,
+            ros_node=self.context.require_extension(
+                extension_type=RosContextExtension
+            ).ros_node,
+        )
+
+    def on_start(self) -> None:
+        self._observation = None
+
+    def on_tick(self) -> ObservationStateValue | None:
+        if self._observation is None:
+            self._observation = self._answer_query()
+        return self._observation
+
+    def _answer_query(self) -> ObservationStateValue:
+        """
+        Answer the query and write what was seen into the world.
+
+        :return: True once the object was seen, False when the source saw nothing.
+        """
+        detection = self.perception_source.detect(
+            query=self.query, accept_first_if_multiple=self.accept_first_if_multiple
+        )
+        if detection is None:
+            return ObservationStateValue.FALSE
+        detection.apply_to(
+            world=self.query.world,
+            trust_orientation=self.query.trust_detected_orientation,
+        )
+        return ObservationStateValue.TRUE

@@ -1,11 +1,20 @@
+"""
+The Tracy robot: its topics, controllers, joints, grippers and other robot parts.
+"""
+
 from __future__ import annotations
 
+# %% Imports
 import os
+from collections import defaultdict
 from dataclasses import dataclass
 from enum import StrEnum
 from importlib.resources import files
 from pathlib import Path
-from typing import Self, List
+from typing_extensions import Self
+
+from krrood.patterns.classproperty import classproperty
+
 
 from semantic_digital_twin.collision_checking.collision_rules import (
     AvoidExternalCollisions,
@@ -21,32 +30,96 @@ from semantic_digital_twin.datastructures.joint_state import JointState
 from semantic_digital_twin.datastructures.prefixed_name import PrefixedName
 from semantic_digital_twin.robots.robot_part_mixins import (
     HasLeftRightArm,
-    HasTwoFingers,
+    HasEndEffector,
+    HasMountingTable,
     HasSensors,
 )
-from krrood.ormatic.utils import classproperty
-from semantic_digital_twin.robots.ur10e_arm import UR10eArm
 from semantic_digital_twin.robots.robot_parts import (
     AbstractRobot,
-    Arm,
-    Camera,
-    Finger,
+    MountingTable,
+    RobotCamera,
     EndEffector,
+    Finger,
 )
+from semantic_digital_twin.datastructures.camera_model import FieldOfViewCameraModel
+from semantic_digital_twin.robots.robotiq_85_gripper import (
+    HasParallelGripperCommandServer,
+    Robotiq85Gripper,
+)
+from semantic_digital_twin.robots.ur10e_arm import UR10eArm
 from semantic_digital_twin.datastructures.field_of_view import FieldOfView
-from semantic_digital_twin.spatial_types import Vector3
+from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix, Vector3
+from semantic_digital_twin.world_description.connections import ActiveConnection1DOF
 from semantic_digital_twin.world_description.world_entity import (
     KinematicStructureEntity,
 )
 
+# %% Robot parts
+
 
 class TracyTopic(StrEnum):
     """
-    The topics Tracy's controllers publish on.
+    Topics the Tracy publishes the state of its parts on.
+
+    Each arm and each gripper runs its own controller, so each publishes its joints
+    separately instead of the one topic most robots use.
     """
 
-    LEFT_ARM_JOINT_STATES = "/left_arm/joint_states"
-    RIGHT_ARM_JOINT_STATES = "/right_arm/joint_states"
+    LEFT_ARM_JOINT_STATES = "left_arm/joint_states"
+    RIGHT_ARM_JOINT_STATES = "right_arm/joint_states"
+    LEFT_GRIPPER_JOINT_STATES = "left_gripper/joint_states"
+    RIGHT_GRIPPER_JOINT_STATES = "right_gripper/joint_states"
+
+
+class TracyControllerManager(StrEnum):
+    """
+    The ros2_control controller managers of the Tracy, one per arm.
+    """
+
+    LEFT_ARM = "left_arm/controller_manager"
+    RIGHT_ARM = "right_arm/controller_manager"
+
+
+class TracyController(StrEnum):
+    """
+    The ros2_control controllers of the Tracy, as its controller managers name them.
+    """
+
+    FORWARD_VELOCITY = "forward_velocity_controller"
+    """
+    Commands the joint velocities of one arm; each arm's controller manager loads one.
+    """
+
+
+class TracyParallelGripperCommandTopic(StrEnum):
+    """
+    The names the drivers of the Tracy's grippers serve their parallel gripper command
+    actions under, one driver per gripper.
+    """
+
+    LEFT_GRIPPER = "left_gripper/robotiq_gripper_controller/gripper_cmd"
+    RIGHT_GRIPPER = "right_gripper/robotiq_gripper_controller/gripper_cmd"
+
+
+class TracyWrenchTopic(StrEnum):
+    """
+    The topics the force-torque sensors in the Tracy's wrists publish their wrenches on,
+    one per arm, each in its arm's :class:`TracyWrenchFrame`; the arms' drivers
+    broadcast them.
+    """
+
+    LEFT_ARM = "left_arm/force_torque_sensor_broadcaster/wrench"
+    RIGHT_ARM = "right_arm/force_torque_sensor_broadcaster/wrench"
+
+
+class TracyWrenchFrame(StrEnum):
+    """
+    The frames the wrenches on the :class:`TracyWrenchTopic` topics are given in, one
+    per arm, as spelled in the Tracy's URDF.
+    """
+
+    LEFT_ARM = "left_tool0"
+    RIGHT_ARM = "right_tool0"
 
 
 class TracyJoint(JointName):
@@ -81,11 +154,17 @@ class TracyJoint(JointName):
 
 @dataclass(eq=False)
 class TracyLeftGripperLeftFinger(Finger):
+    @classproperty
+    def topic_name(cls) -> str:
+        """
+        The topic the gripper this finger belongs to publishes its joints on.
+        """
+        return TracyTopic.LEFT_GRIPPER_JOINT_STATES
 
-    def setup_hardware_interfaces(self):
+    def setup_hardware_interfaces(self) -> None:
         pass
 
-    def setup_joint_states(self) -> List[JointState]:
+    def setup_joint_states(self) -> list[JointState]:
         return []
 
     @classmethod
@@ -104,11 +183,17 @@ class TracyLeftGripperLeftFinger(Finger):
 
 @dataclass(eq=False)
 class TracyLeftGripperRightFinger(Finger):
+    @classproperty
+    def topic_name(cls) -> str:
+        """
+        The topic the gripper this finger belongs to publishes its joints on.
+        """
+        return TracyTopic.LEFT_GRIPPER_JOINT_STATES
 
-    def setup_hardware_interfaces(self):
+    def setup_hardware_interfaces(self) -> None:
         pass
 
-    def setup_joint_states(self) -> List[JointState]:
+    def setup_joint_states(self) -> list[JointState]:
         return []
 
     @classmethod
@@ -127,11 +212,17 @@ class TracyLeftGripperRightFinger(Finger):
 
 @dataclass(eq=False)
 class TracyRightGripperLeftFinger(Finger):
+    @classproperty
+    def topic_name(cls) -> str:
+        """
+        The topic the gripper this finger belongs to publishes its joints on.
+        """
+        return TracyTopic.RIGHT_GRIPPER_JOINT_STATES
 
-    def setup_hardware_interfaces(self):
+    def setup_hardware_interfaces(self) -> None:
         pass
 
-    def setup_joint_states(self) -> List[JointState]:
+    def setup_joint_states(self) -> list[JointState]:
         return []
 
     @classmethod
@@ -150,11 +241,17 @@ class TracyRightGripperLeftFinger(Finger):
 
 @dataclass(eq=False)
 class TracyRightGripperRightFinger(Finger):
+    @classproperty
+    def topic_name(cls) -> str:
+        """
+        The topic the gripper this finger belongs to publishes its joints on.
+        """
+        return TracyTopic.RIGHT_GRIPPER_JOINT_STATES
 
-    def setup_hardware_interfaces(self):
+    def setup_hardware_interfaces(self) -> None:
         pass
 
-    def setup_joint_states(self) -> List[JointState]:
+    def setup_joint_states(self) -> list[JointState]:
         return []
 
     @classmethod
@@ -173,21 +270,21 @@ class TracyRightGripperRightFinger(Finger):
 
 @dataclass(eq=False)
 class TracyLeftGripper(
-    EndEffector, HasTwoFingers[TracyLeftGripperLeftFinger, TracyLeftGripperRightFinger]
+    Robotiq85Gripper[TracyLeftGripperLeftFinger, TracyLeftGripperRightFinger],
+    HasParallelGripperCommandServer,
 ):
+    @classproperty
+    def parallel_gripper_command_topic(cls) -> str:
+        return TracyParallelGripperCommandTopic.LEFT_GRIPPER
 
     @property
-    def approach_axis(self) -> Vector3:
-        return Vector3.Z(reference_frame=self.tool_frame)
+    def commanded_connection(self) -> ActiveConnection1DOF:
+        return self.knuckle_joint
 
-    @property
-    def closing_axis(self) -> Vector3:
-        return Vector3.X(reference_frame=self.tool_frame)
-
-    def setup_hardware_interfaces(self):
+    def setup_hardware_interfaces(self) -> None:
         self._setup_hardware_interfaces_for_active_connections()
 
-    def setup_joint_states(self) -> List[JointState]:
+    def setup_joint_states(self) -> list[JointState]:
         left_gripper_joints = [
             self._world.get_connection_by_name(TracyJoint.LEFT_GRIPPER_LEFT_KNUCKLE),
             self._world.get_connection_by_name(TracyJoint.LEFT_GRIPPER_RIGHT_KNUCKLE),
@@ -214,6 +311,14 @@ class TracyLeftGripper(
         )
         return [gripper_open, gripper_close]
 
+    @property
+    def approach_axis(self) -> Vector3:
+        return Vector3.Z(reference_frame=self.tool_frame)
+
+    @property
+    def closing_axis(self) -> Vector3:
+        return Vector3.X(reference_frame=self.tool_frame)
+
     @classmethod
     def setup_default_configuration_in_world_below_robot_root(
         cls, robot_root: KinematicStructureEntity
@@ -230,22 +335,21 @@ class TracyLeftGripper(
 
 @dataclass(eq=False)
 class TracyRightGripper(
-    EndEffector,
-    HasTwoFingers[TracyRightGripperLeftFinger, TracyRightGripperRightFinger],
+    Robotiq85Gripper[TracyRightGripperLeftFinger, TracyRightGripperRightFinger],
+    HasParallelGripperCommandServer,
 ):
+    @classproperty
+    def parallel_gripper_command_topic(cls) -> str:
+        return TracyParallelGripperCommandTopic.RIGHT_GRIPPER
 
     @property
-    def approach_axis(self) -> Vector3:
-        return Vector3.Z(reference_frame=self.tool_frame)
+    def commanded_connection(self) -> ActiveConnection1DOF:
+        return self.knuckle_joint
 
-    @property
-    def closing_axis(self) -> Vector3:
-        return Vector3.X(reference_frame=self.tool_frame)
-
-    def setup_hardware_interfaces(self):
+    def setup_hardware_interfaces(self) -> None:
         self._setup_hardware_interfaces_for_active_connections()
 
-    def setup_joint_states(self) -> List[JointState]:
+    def setup_joint_states(self) -> list[JointState]:
         right_gripper_joints = [
             self._world.get_connection_by_name(TracyJoint.RIGHT_GRIPPER_LEFT_KNUCKLE),
             self._world.get_connection_by_name(TracyJoint.RIGHT_GRIPPER_RIGHT_KNUCKLE),
@@ -265,6 +369,14 @@ class TracyRightGripper(
 
         return [gripper_open, gripper_close]
 
+    @property
+    def approach_axis(self) -> Vector3:
+        return Vector3.Z(reference_frame=self.tool_frame)
+
+    @property
+    def closing_axis(self) -> Vector3:
+        return Vector3.X(reference_frame=self.tool_frame)
+
     @classmethod
     def setup_default_configuration_in_world_below_robot_root(
         cls, robot_root: KinematicStructureEntity
@@ -280,12 +392,18 @@ class TracyRightGripper(
 
 
 @dataclass(eq=False)
-class TracyLeftArm(Arm[TracyLeftGripper]):
+class TracyLeftArm(UR10eArm[TracyLeftGripper]):
+    @classproperty
+    def topic_name(cls) -> str:
+        """
+        The topic this arm's controller publishes its joints on.
+        """
+        return TracyTopic.LEFT_ARM_JOINT_STATES
 
-    def setup_hardware_interfaces(self):
+    def setup_hardware_interfaces(self) -> None:
         self._setup_hardware_interfaces_for_active_connections()
 
-    def setup_joint_states(self) -> List[JointState]:
+    def setup_joint_states(self) -> list[JointState]:
         connections = self.active_connections
         arm_park = JointState.from_mapping(
             name=PrefixedName("left_arm_park", prefix=self.name.name),
@@ -308,6 +426,9 @@ class TracyLeftArm(Arm[TracyLeftGripper]):
 
 @dataclass(eq=False)
 class TracyRightArm(UR10eArm[TracyRightGripper]):
+    """
+    The Tracy's right UR10e arm, carrying :class:`TracyRightGripper`.
+    """
 
     @classproperty
     def topic_name(cls) -> str:
@@ -316,10 +437,10 @@ class TracyRightArm(UR10eArm[TracyRightGripper]):
         """
         return TracyTopic.RIGHT_ARM_JOINT_STATES
 
-    def setup_hardware_interfaces(self):
+    def setup_hardware_interfaces(self) -> None:
         self._setup_hardware_interfaces_for_active_connections()
 
-    def setup_joint_states(self) -> List[JointState]:
+    def setup_joint_states(self) -> list[JointState]:
         connections = self.active_connections
         arm_park = JointState.from_mapping(
             name=PrefixedName("right_arm_park", prefix=self.name.name),
@@ -341,22 +462,18 @@ class TracyRightArm(UR10eArm[TracyRightGripper]):
 
 
 @dataclass(eq=False)
-class TracyCamera(Camera):
+class TracyCamera(RobotCamera[FieldOfViewCameraModel]):
     """
-    The camera on the pole above Tracy's table.
+    Tracy's fixed camera, rooted at an optical frame on its calibrated camera link.
+
+    ``camera_link`` is a body frame looking along its x-axis, and the description has no
+    optical frame, so one is added.
     """
 
-    @property
-    def forward_facing_axis(self) -> Vector3:
-        """
-        ``camera_link`` is a body frame, so the camera looks along its x axis.
-        """
-        return Vector3.X(reference_frame=self.root)
-
-    def setup_hardware_interfaces(self):
+    def setup_hardware_interfaces(self) -> None:
         pass
 
-    def setup_joint_states(self) -> List[JointState]:
+    def setup_joint_states(self) -> list[JointState]:
         return []
 
     @classmethod
@@ -364,10 +481,15 @@ class TracyCamera(Camera):
         cls, robot_root: KinematicStructureEntity
     ) -> Self:
         return cls(
-            root=robot_root._world.get_body_in_branch_by_name(
-                robot_root, "camera_link"
+            root=cls.create_optical_body(
+                robot_root._world.get_body_in_branch_by_name(robot_root, "camera_link"),
+                HomogeneousTransformationMatrix(
+                    data=[[0, 0, 1, 0], [-1, 0, 0, 0], [0, -1, 0, 0], [0, 0, 0, 1]]
+                ),
             ),
-            field_of_view=FieldOfView(horizontal_angle=1.047, vertical_angle=0.785),
+            camera_model=FieldOfViewCameraModel(
+                angular_extent=FieldOfView(horizontal_angle=1.047, vertical_angle=0.785)
+            ),
             minimal_height=0.8,
             maximal_height=1.7,
             default_camera=True,
@@ -375,8 +497,35 @@ class TracyCamera(Camera):
 
 
 @dataclass(eq=False)
+class TracyTable(MountingTable):
+    """
+    The table Tracy's arms are bolted onto.
+    """
+
+    @property
+    def top_z(self) -> float:
+        """
+        Height of the table top above the world root, in metres.
+        """
+        tabletop = max(
+            self.root.collision, key=lambda shape: shape.scale.x * shape.scale.y
+        )
+        root_transform_table = self._world.compute_forward_kinematics_np(
+            self._world.root, self.root
+        )
+        return float(
+            root_transform_table[2, 3]
+            + tabletop.origin.to_np()[2, 3]
+            + tabletop.scale.z / 2
+        )
+
+
+@dataclass(eq=False)
 class Tracy(
-    AbstractRobot, HasLeftRightArm[TracyLeftArm, TracyRightArm], HasSensors[TracyCamera]
+    AbstractRobot,
+    HasLeftRightArm[TracyLeftArm, TracyRightArm],
+    HasSensors[TracyCamera],
+    HasMountingTable[TracyTable],
 ):
     """
     The dual UR10 arm setup used in the TraceBot project.
@@ -421,9 +570,8 @@ class Tracy(
         Slow the arms down to 1.5 rad/s at their fastest joint, keeping the joints'
         proportions.
 
-        The grippers keep the description's own limits: a finger is no danger at that
-        speed, and scaling it down with the arms would leave it too slow to close within
-        a motion.
+        The grippers keep the description's own limits, so they still close within a
+        motion.
         """
         end_effector_connections = {
             connection

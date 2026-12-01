@@ -1,9 +1,12 @@
+"""
+Reading URDF files into worlds.
+"""
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 
 import numpy as np
-from typing_extensions import Dict, Optional, Union, List
 from urdf_parser_py import urdf as urdfpy
 from xacro import process_file
 
@@ -11,14 +14,14 @@ from semantic_digital_twin.adapters.package_resolver import (
     CompositePathResolver,
     PathResolver,
 )
-from semantic_digital_twin.adapters.world_model_parser import WorldModelParser
+from semantic_digital_twin.world_source import WorldModelParser
 from semantic_digital_twin.datastructures.prefixed_name import PrefixedName
 from semantic_digital_twin.exceptions import (
     NegativeConnectionVelocity,
     MissingURDFJointAxisError,
     ZeroLengthURDFJointAxisError,
 )
-from semantic_digital_twin.spatial_types.spatial_types import (
+from krrood_spatial_math.spatial_types import (
     HomogeneousTransformationMatrix,
     Point3,
     RotationMatrix,
@@ -30,10 +33,11 @@ from semantic_digital_twin.utils import (
     robot_name_from_urdf_string,
 )
 from semantic_digital_twin.world import World
-from semantic_digital_twin.world_description.connection_properties import JointDynamics
+from semantic_digital_twin.world_description.connection_properties import (
+    JointDynamics,
+)
 from semantic_digital_twin.world_description.connections import (
-    RevoluteConnection,
-    PrismaticConnection,
+    ScrewAxisConnection,
     FixedConnection,
     Connection6DoF,
 )
@@ -58,16 +62,16 @@ from semantic_digital_twin.world_description.shape_collection import ShapeCollec
 from semantic_digital_twin.world_description.world_entity import Body, Connection
 
 connection_type_map = {  # 'unknown': JointType.UNKNOWN,
-    "revolute": RevoluteConnection,
-    "continuous": RevoluteConnection,
-    "prismatic": PrismaticConnection,
+    "revolute": ScrewAxisConnection,
+    "continuous": ScrewAxisConnection,
+    "prismatic": ScrewAxisConnection,
     "floating": Connection6DoF,
     # 'planar': JointType.PLANAR,
     "fixed": FixedConnection,
 }
 
 
-def urdf_joint_axis(urdf_joint: urdfpy.Joint) -> List[float]:
+def urdf_joint_axis(urdf_joint: urdfpy.Joint) -> list[float]:
     """
     The axis a URDF joint moves along, as the unit vector the connections expect.
 
@@ -143,7 +147,7 @@ class URDFParser(WorldModelParser):
     The URDF string.
     """
 
-    prefix: Optional[str] = None
+    prefix: str | None = None
     """
     The prefix for every name used in this world.
     """
@@ -163,8 +167,8 @@ class URDFParser(WorldModelParser):
     def from_file(
         cls,
         file_path: str,
-        prefix: Optional[str] = None,
-        path_resolver: Optional[PathResolver] = None,
+        prefix: str | None = None,
+        path_resolver: PathResolver | None = None,
         use_visual_as_collision_backup: bool = False,
     ) -> URDFParser:
         if file_path.endswith(".xacro"):
@@ -194,8 +198,8 @@ class URDFParser(WorldModelParser):
     def from_xacro(
         cls,
         xacro_path: str,
-        prefix: Optional[str] = None,
-        mappings: Optional[Dict[str, str]] = None,
+        prefix: str | None = None,
+        mappings: dict[str, str] | None = None,
         use_visual_as_collision_backup: bool = False,
     ) -> URDFParser:
         """
@@ -220,12 +224,9 @@ class URDFParser(WorldModelParser):
             use_visual_as_collision_backup=use_visual_as_collision_backup,
         )
 
-    def parse(self) -> World:
+    def create_world(self) -> World:
         for joint in self.parsed.joints:
-            if connection_type_map.get(joint.type) in (
-                RevoluteConnection,
-                PrismaticConnection,
-            ):
+            if connection_type_map.get(joint.type) is ScrewAxisConnection:
                 urdf_joint_axis(joint)
 
         prefix = self.parsed.name
@@ -329,9 +330,17 @@ class URDFParser(WorldModelParser):
             parent_T_connection_expression=parent_T_connection,
             multiplier=multiplier,
             offset=offset,
-            axis=Vector3(*urdf_joint_axis(joint), reference_frame=parent),
             raw_dof=dof,
             dynamics=self.parse_dynamics(joint),
+            screw_axis=(
+                ScrewAxisConnection.create_prismatic_screw_axis(
+                    axis=Vector3(*urdf_joint_axis(joint))
+                )
+                if joint.type == "prismatic"
+                else ScrewAxisConnection.create_revolute_screw_axis(
+                    axis=Vector3(*urdf_joint_axis(joint))
+                )
+            ),
         )
         return result
 
@@ -378,7 +387,7 @@ class URDFParser(WorldModelParser):
             body.inertial = inertial
         return body
 
-    def parse_inertial(self, link: urdfpy.Link, body: Body) -> Optional[Inertial]:
+    def parse_inertial(self, link: urdfpy.Link, body: Body) -> Inertial | None:
         """
         Parses the inertial properties of a URDF link.
 
@@ -417,7 +426,7 @@ class URDFParser(WorldModelParser):
 
     def parse_geometry(
         self,
-        geometry: Union[List[urdfpy.Collision], List[urdfpy.Visual]],
+        geometry: list[urdfpy.Collision] | list[urdfpy.Visual],
         body: Body,
     ) -> ShapeCollection:
         """
@@ -461,7 +470,7 @@ class URDFParser(WorldModelParser):
 
     def color_of(
         self, geometry_element: urdfpy.Visual | urdfpy.Collision, shape: Shape
-    ) -> Optional[Color]:
+    ) -> Color | None:
         """
         :param geometry_element: A visual or collision element of the description.
         :param shape: The shape parsed from the element.
@@ -477,7 +486,7 @@ class URDFParser(WorldModelParser):
         if material is None:
             return None
         if material.color is not None:
-            color = Color(*material.color.rgba)
+            color = Color.from_rgba(*material.color.rgba)
         else:
             named_colors = {
                 named.name: named.color
@@ -486,7 +495,7 @@ class URDFParser(WorldModelParser):
             }
             if material.name not in named_colors:
                 return None
-            color = Color(*named_colors[material.name].rgba)
+            color = Color.from_rgba(*named_colors[material.name].rgba)
         # The mesh's file is read only when there is a color to give.
         if isinstance(shape, Mesh) and shape.is_textured:
             return None

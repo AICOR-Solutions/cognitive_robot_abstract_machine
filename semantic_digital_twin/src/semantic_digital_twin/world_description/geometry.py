@@ -1,6 +1,11 @@
+"""
+The shapes of bodies, with their colors, textures, meshes and scales.
+"""
+
 from __future__ import annotations
 
 import itertools
+from colorsys import hsv_to_rgb, rgb_to_hsv
 import logging
 import math
 import os
@@ -20,30 +25,26 @@ import trimesh.exchange.stl
 from PIL import Image
 from plyfile import PlyData
 from trimesh.visual.texture import TextureVisuals, SimpleMaterial
-from typing_extensions import (
-    Optional,
-    List,
-    Dict,
-    Any,
-    Self,
-    Tuple,
-    TYPE_CHECKING,
-    TypeVar,
-)
+from typing_extensions import Any, Self, TYPE_CHECKING, TypeVar, Sequence
 
 from krrood.adapters.json_serializer import SubclassJSONSerializer, to_json, from_json
 from krrood.bounds import Bounds, BoundsInterface
-from random_events.interval import SimpleInterval, Bound, closed
-from random_events.product_algebra import SimpleEvent
+from krrood.patterns.classproperty import classproperty
+from krrood.random_events.interval import SimpleInterval, Bound, closed
+from krrood.random_events.product_algebra import SimpleEvent
 from semantic_digital_twin.datastructures.variables import SpatialVariables
 from semantic_digital_twin.exceptions import MalformedHexColor
 from semantic_digital_twin.mixin import HasSimulatorProperties
-from semantic_digital_twin.spatial_types import (
+from krrood_spatial_math.spatial_types import (
     HomogeneousTransformationMatrix,
     Point,
     Point2,
     Point3,
     Vector3,
+)
+from semantic_digital_twin.world_description.exceptions import (
+    InvalidColorChannelCount,
+    MeshFileNotPlaceableByAPose,
 )
 from semantic_digital_twin.world_description.mesh_file_storage import (
     MeshFileSources,
@@ -63,140 +64,146 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# %% Color representation
 
-@dataclass
+
+@dataclass(unsafe_hash=True)
 class Color:
     """
-    Dataclass for storing rgba_color as an RGBA value.
+    A color stored in HSV with RGB channel access and independent opacity.
 
-    The values are stored as floats between 0 and 1. The default rgba_color is white.
-    """
-
-    R: float = 1.0
-    """
-    Red value of the color.
+    Channel values are normalized from zero to one. The default color is opaque white.
+    Equality and hashing compare the stored hue, saturation, value, and opacity.
     """
 
-    G: float = 1.0
+    hue: float = 0.0
     """
-    Green value of the color.
-    """
-
-    B: float = 1.0
-    """
-    Blue value of the color.
+    Position around the hue wheel, from zero inclusive to one exclusive.
     """
 
-    A: float = 1.0
+    saturation: float = 0.0
     """
-    Opacity of the color.
+    Color saturation from zero to one inclusive.
     """
 
-    def __post_init__(self):
+    value: float = 1.0
+    """
+    Color value from zero to one inclusive.
+    """
+
+    opacity: float = 1.0
+    """
+    Opacity from zero to one inclusive.
+    """
+
+    def set_rgb(self, red: float, green: float, blue: float) -> None:
         """
-        Make sure the color values are floats, because ros2 sucks.
+        Replace the color's RGB channels while preserving opacity.
         """
-        self.R = float(self.R)
-        self.G = float(self.G)
-        self.B = float(self.B)
-        self.A = float(self.A)
+        self.hue, self.saturation, self.value = rgb_to_hsv(
+            float(red), float(green), float(blue)
+        )
 
-    def __hash__(self):
-        return hash((self.R, self.G, self.B, self.A))
+    @property
+    def R(self) -> float:
+        """
+        Red intensity in the RGB representation.
+        """
+        return self.to_rgb()[0]
 
-    def to_rgba(self) -> Tuple[float, float, float, float]:
-        return (self.R, self.G, self.B, self.A)
+    @property
+    def G(self) -> float:
+        """
+        Green intensity in the RGB representation.
+        """
+        return self.to_rgb()[1]
 
-    def to_rgb(self) -> Tuple[float, float, float]:
-        return (self.R, self.G, self.B)
+    @property
+    def B(self) -> float:
+        """
+        Blue intensity in the RGB representation.
+        """
+        return self.to_rgb()[2]
+
+    @property
+    def A(self) -> float:
+        """
+        Opacity of the color.
+        """
+        return self.opacity
+
+    def to_rgba(self) -> tuple[float, float, float, float]:
+        """
+        Return RGB channels followed by opacity.
+        """
+        return (*self.to_rgb(), self.opacity)
+
+    def to_rgb(self) -> tuple[float, float, float]:
+        """
+        Return RGB channels converted from the stored HSV coordinates.
+        """
+        return hsv_to_rgb(self.hue, self.saturation, self.value)
+
+    @classproperty
+    def opencv_maximum_channel_value(cls) -> int:
+        """Largest channel value in an 8-bit OpenCV HSV_FULL image."""
+        return np.iinfo(np.uint8).max
+
+    @classproperty
+    def opencv_hue_channel_count(cls) -> int:
+        """Number of hue steps in one turn of an 8-bit OpenCV HSV_FULL image."""
+        return cls.opencv_maximum_channel_value + 1
+
+    @classmethod
+    def from_opencv_hue_saturation_value_full(
+        cls, hue: int, saturation: int, value: int
+    ) -> Self:
+        """Create a color from OpenCV's 8-bit HSV_FULL channels."""
+        return cls(
+            hue=hue / cls.opencv_hue_channel_count,
+            saturation=saturation / cls.opencv_maximum_channel_value,
+            value=value / cls.opencv_maximum_channel_value,
+        )
+
+    def to_opencv_hue_saturation_value_full(self) -> tuple[int, int, int]:
+        """Return OpenCV's 8-bit HSV_FULL channels, excluding opacity."""
+        return (
+            int(self.hue * self.opencv_hue_channel_count),
+            round(self.saturation * self.opencv_maximum_channel_value),
+            round(self.value * self.opencv_maximum_channel_value),
+        )
 
     def to_hex(self, prefix: str = "#") -> str:
         """
-        :param prefix: The characters the digits are written behind.
-        :return: The color written as ``#RRGGBB``, two hex digits per channel.
-
-        ..note:: The opacity is not part of it, the same way it is not part of
-            :meth:`to_rgb`.
+        Return two hexadecimal digits per RGB channel, excluding opacity.
         """
         return prefix + "".join(
             f"{round(channel * 255):02X}" for channel in self.to_rgb()
         )
 
     @classmethod
-    def RED(self):
-        return Color(1, 0, 0)
-
-    @classmethod
-    def YELLOW(self):
-        return Color(1, 1, 0)
-
-    @classmethod
-    def GREEN(self):
-        return Color(0, 1, 0)
-
-    @classmethod
-    def CYAN(self):
-        return Color(0, 1, 1)
-
-    @classmethod
-    def BLUE(self):
-        return Color(0, 0, 1)
-
-    @classmethod
-    def MAGENTA(self):
-        return Color(1, 0, 1)
-
-    @classmethod
-    def WHITE(self):
-        return Color(1, 1, 1)
-
-    @classmethod
-    def BLACK(self):
-        return Color(0, 0, 0)
-
-    @classmethod
-    def GRAY(self):
-        return Color(0.498, 0.498, 0.498)
-
-    @classmethod
-    def BEIGE(self):
-        return Color(1, 0.827, 0.6078)
-
-    @classmethod
-    def ORANGE(self):
-        return Color(1, 0.647, 0)
-
-    @classmethod
-    def from_list(cls, color: List[float]):
+    def from_list(cls, color: Sequence[float]) -> Self:
         """
-        Set the rgba_color from a list of RGBA values.
-
-        :param color: The list of RGBA values
+        Create a color from three RGB or four RGBA channels.
         """
-        if len(color) == 3:
-            return cls.from_rgb(color)
-        elif len(color) == 4:
-            return cls.from_rgba(color)
-        else:
-            raise ValueError("Color list must have 3 or 4 elements")
+        if len(color) not in (3, 4):
+            raise InvalidColorChannelCount(channel_count=len(color))
+        return cls.from_rgba(*color)
 
     @classmethod
-    def from_rgb(cls, rgb: List[float]):
+    def from_rgba(
+        cls,
+        red: float = 1.0,
+        green: float = 1.0,
+        blue: float = 1.0,
+        opacity: float = 1.0,
+    ) -> Self:
         """
-        Set the rgba_color from a list of RGB values.
-
-        :param rgb: The list of RGB values
+        Create a color from normalized RGB channels and independent opacity.
         """
-        return cls(*rgb, 1)
-
-    @classmethod
-    def from_rgba(cls, rgba: List[float]):
-        """
-        Set the rgba_color from a list of RGBA values.
-
-        :param rgba: The list of RGBA values
-        """
-        return cls(*rgba)
+        color = cls(opacity=float(opacity))
+        color.set_rgb(red, green, blue)
+        return color
 
     @classmethod
     def from_hex(
@@ -206,17 +213,9 @@ class Color:
         pattern: str = "(?:[0-9a-fA-F]{2}){3,4}",
     ) -> Self:
         """
-        Read a color written as two hex digits per channel, red first.
+        Read RGB or RGBA hexadecimal pairs, with an optional prefix.
 
-        A fourth pair of digits sets the opacity; without it the color is fully opaque.
-
-        :param hex_color: The color, optionally preceded by a ``#`` and written in
-            either case.
-        :param prefix: The characters the digits may be written behind.
-        :param pattern: What the digits have to look like, by default three or four
-            channels of two hex digits each.
-        :raises MalformedHexColor: If the string is not written that way.
-        :return: The color it names.
+        :raises MalformedHexColor: If the supplied text is not hexadecimal color data.
         """
         digits = hex_color.removeprefix(prefix)
         if re.fullmatch(pattern, digits) is None:
@@ -230,43 +229,94 @@ class Color:
 
     @classmethod
     def PINK(cls) -> Self:
-        return cls(1, 0, 1, 1)
+        """
+        Create an opaque pink color.
+        """
+        return cls.from_rgba(red=1, green=0, blue=1, opacity=1)
 
     @classmethod
     def BLACK(cls) -> Self:
-        return cls(0, 0, 0, 1)
+        """
+        Create an opaque black color.
+        """
+        return cls.from_rgba(red=0, green=0, blue=0, opacity=1)
 
     @classmethod
     def WHITE(cls) -> Self:
-        return cls(1, 1, 1, 1)
+        """
+        Create an opaque white color.
+        """
+        return cls.from_rgba(red=1, green=1, blue=1, opacity=1)
 
     @classmethod
     def RED(cls) -> Self:
-        return cls(1, 0, 0, 1)
+        """
+        Create an opaque red color.
+        """
+        return cls.from_rgba(red=1, green=0, blue=0, opacity=1)
 
     @classmethod
     def GREEN(cls) -> Self:
-        return cls(0, 1, 0, 1)
+        """
+        Create an opaque green color.
+        """
+        return cls.from_rgba(red=0, green=1, blue=0, opacity=1)
 
     @classmethod
     def BLUE(cls) -> Self:
-        return cls(0, 0, 1, 1)
+        """
+        Create an opaque blue color.
+        """
+        return cls.from_rgba(red=0, green=0, blue=1, opacity=1)
 
     @classmethod
     def YELLOW(cls) -> Self:
-        return cls(1, 1, 0, 1)
+        """
+        Create an opaque yellow color.
+        """
+        return cls.from_rgba(red=1, green=1, blue=0, opacity=1)
 
     @classmethod
     def CYAN(cls) -> Self:
-        return cls(0, 1, 1, 1)
+        """
+        Create an opaque cyan color.
+        """
+        return cls.from_rgba(red=0, green=1, blue=1, opacity=1)
 
     @classmethod
     def MAGENTA(cls) -> Self:
-        return cls(1, 0, 1, 1)
+        """
+        Create an opaque magenta color.
+        """
+        return cls.from_rgba(red=1, green=0, blue=1, opacity=1)
 
     @classmethod
     def GREY(cls) -> Self:
-        return cls(0.5, 0.5, 0.5, 1)
+        """
+        Create an opaque middle gray color.
+        """
+        return cls.from_rgba(red=0.5, green=0.5, blue=0.5, opacity=1)
+
+    @classmethod
+    def GRAY(cls) -> Self:
+        """
+        Create an opaque gray color.
+        """
+        return cls.from_rgba(red=0.498, green=0.498, blue=0.498, opacity=1)
+
+    @classmethod
+    def BEIGE(cls) -> Self:
+        """
+        Create an opaque beige color.
+        """
+        return cls.from_rgba(red=1, green=0.827, blue=0.6078, opacity=1)
+
+    @classmethod
+    def ORANGE(cls) -> Self:
+        """
+        Create an opaque orange color.
+        """
+        return cls.from_rgba(red=1, green=0.647, blue=0, opacity=1)
 
 
 @dataclass
@@ -284,7 +334,7 @@ class Texture:
     The texture image's file path.
     """
 
-    repeat: Tuple[float, float] = (1.0, 1.0)
+    repeat: tuple[float, float] = (1.0, 1.0)
     """
     How many times the texture tiles across the surface, along each of its two axes.
     """
@@ -327,6 +377,73 @@ class SurfaceFinish(StrEnum):
     """
 
 
+class MeshFileFormat(StrEnum):
+    """
+    A file format meshes are stored in, named by its file extension.
+    """
+
+    GLB = auto()
+    """
+    Binary glTF: per-vertex colours and textures in one file, positions as 32-bit
+    floats.
+    """
+
+    OBJ = auto()
+    """
+    Wavefront OBJ, as text: positions rounded to eight decimals, colours without
+    alpha, textures in a material and an image file beside it.
+    """
+
+    STL = auto()
+    """
+    Stereolithography: triangles without colours, each with vertices of its own.
+    """
+
+    DAE = auto()
+    """
+    COLLADA.
+    """
+
+    PLY = auto()
+    """
+    Polygon File Format.
+    """
+
+
+@dataclass
+class _MeshGeometry:
+    """
+    The geometry a :class:`Mesh` is serialized as, in place of the file it reads.
+    """
+
+    vertices: npt.NDArray[np.float64]
+    """
+    The positions of the vertices, before the mesh's scale is applied.
+    """
+
+    faces: npt.NDArray[np.int64]
+    """
+    The vertex indices of each triangle.
+    """
+
+    vertex_colors: npt.NDArray[np.uint8] | None = None
+    """
+    The RGBA colour of each vertex, or ``None`` for an uncoloured mesh.
+    """
+
+
+class TrimeshMetadataKey(StrEnum):
+    """
+    A key of the metadata trimesh attaches to a mesh it reads.
+    """
+
+    RAW_PLY_FILE = "_ply_raw"
+    """
+    Every element of the PLY file the mesh was read from, which trimesh copies into
+    every mesh cut from it.
+    """
+
+
 @dataclass
 class Scale:
     """
@@ -361,7 +478,7 @@ class Scale:
 
     def to_simple_event(
         self,
-        extend_result_in_direction: Optional[Vector3] = None,
+        extend_result_in_direction: Vector3 | None = None,
         amount: float = 0.0,
     ) -> SimpleEvent:
         simple_event = SimpleEvent.from_data(
@@ -441,7 +558,7 @@ class Shape(ABC, SubclassJSONSerializer, HasSimulatorProperties):
 
     color: Color = field(default_factory=Color)
 
-    texture: Optional[Texture] = None
+    texture: Texture | None = None
     """
     A texture applied to this shape's surface, or ``None`` for a flat ``color``.
 
@@ -450,7 +567,7 @@ class Shape(ABC, SubclassJSONSerializer, HasSimulatorProperties):
     trimesh visual instead.
     """
 
-    finish: Optional[SurfaceFinish] = None
+    finish: SurfaceFinish | None = None
     """
     How this shape's surface takes light, or ``None`` where nobody has stated it.
 
@@ -499,13 +616,13 @@ class Shape(ABC, SubclassJSONSerializer, HasSimulatorProperties):
         return world_mesh
 
     @classmethod
-    def _serialized_fields(cls) -> List[Field]:
+    def _serialized_fields(cls) -> list[Field]:
         """
         The fields a shape carries in its json: everything its constructor takes.
         """
         return [field_ for field_ in fields(cls) if field_.init]
 
-    def to_json(self, **kwargs) -> Dict[str, Any]:
+    def to_json(self, **kwargs) -> dict[str, Any]:
         return {
             **super().to_json(**kwargs),
             **{
@@ -515,7 +632,7 @@ class Shape(ABC, SubclassJSONSerializer, HasSimulatorProperties):
         }
 
     @classmethod
-    def _from_json(cls, data: Dict[str, Any], **kwargs) -> Self:
+    def _from_json(cls, *, data: dict[str, Any], **kwargs) -> Self:
         return cls(
             **{
                 field_.name: from_json(data[field_.name], **kwargs)
@@ -526,24 +643,20 @@ class Shape(ABC, SubclassJSONSerializer, HasSimulatorProperties):
 
     def __eq__(self, other: Shape) -> bool:
         """
-        Custom equality comparison that handles TransformationMatrix equivalence.
+        Two shapes are equal when their fields are, a field holding a transformation
+        when its matrix is equal in value, whatever frames it names.
         """
         if not isinstance(other, self.__class__):
             return False
-
-        # Get all field names from the dataclass
-        field_names = [f.name for f in fields(self)]
-
-        for field_name in field_names:
-            self_value = getattr(self, field_name)
-            other_value = getattr(other, field_name)
-
-            if field_name != "origin":
-                if self_value != other_value:
-                    return False
-        if not np.allclose(self.origin.to_np(), other.origin.to_np()):
-            return False
-
+        for field_ in fields(self):
+            self_value = getattr(self, field_.name)
+            other_value = getattr(other, field_.name)
+            if isinstance(self_value, HomogeneousTransformationMatrix):
+                values_equal = np.allclose(self_value.to_np(), other_value.to_np())
+            else:
+                values_equal = self_value == other_value
+            if not values_equal:
+                return False
         return True
 
     def copy_without_reference_frame(self) -> Self:
@@ -611,6 +724,38 @@ class Mesh(Shape):
     Filename of the mesh.
     """
 
+    file_T_mesh: HomogeneousTransformationMatrix = field(
+        default_factory=HomogeneousTransformationMatrix
+    )
+    """
+    The mesh's own frame in the coordinates its file stores the vertices in; the
+    vertices are taken relative to it before :attr:`scale` stretches them along its
+    axes. MJCF describes it by a mesh's ``refpos`` and ``refquat``.
+    """
+
+    @property
+    def file_origin(self) -> HomogeneousTransformationMatrix:
+        """
+        Where to place the file's vertices, once :attr:`scale` stretched them along the
+        file's axes, for them to lie where this mesh lies, relative to the frame
+        :attr:`origin` is given in.
+
+        :raises MeshFileNotPlaceableByAPose: If the mesh is turned within its file and
+            scaled unevenly.
+        """
+        file_T_mesh = self.file_T_mesh.to_np()
+        mesh_R_file = file_T_mesh[:3, :3].T
+        scale = self.scale.to_np()
+        if not np.allclose(mesh_R_file, np.eye(3)) and not np.allclose(scale, scale[0]):
+            raise MeshFileNotPlaceableByAPose(file_name=self.filename, scale=scale)
+        mesh_T_scaled_file = np.eye(4)
+        mesh_T_scaled_file[:3, :3] = mesh_R_file
+        mesh_T_scaled_file[:3, 3] = -scale * (mesh_R_file @ file_T_mesh[:3, 3])
+        return HomogeneousTransformationMatrix(
+            self.origin.to_np() @ mesh_T_scaled_file,
+            reference_frame=self.origin.reference_frame,
+        )
+
     @property
     def volume(self) -> float:
         """
@@ -642,26 +787,50 @@ class Mesh(Shape):
 
         :param filename: The path of the mesh file.
         :param process: Whether trimesh merges vertices and drops degenerate faces.
-        :return: The loaded mesh, measured in meters.
+        :return: The loaded mesh, measured in meters, without a copy of the raw file.
         """
-        mesh = trimesh.load_mesh(filename, process=process)
+        scene = trimesh.load_scene(filename, process=process)
+        placements = [scene.graph[node] for node in scene.graph.nodes_geometry]
+        # Merging the scene into one mesh copies even a file's only mesh twice, and
+        # trimesh converts the colours of every copy, so a lone mesh in place is taken
+        # as it is.
+        if (
+            len(placements) == 1
+            and np.allclose(placements[0][0], np.eye(4))
+            and isinstance(scene.geometry[placements[0][1]], trimesh.Trimesh)
+        ):
+            mesh = scene.geometry[placements[0][1]]
+        else:
+            mesh = scene.to_mesh()
+        mesh.metadata.pop(TrimeshMetadataKey.RAW_PLY_FILE, None)
         if mesh.units is not None:
             mesh.convert_units("meters")
         return mesh
 
     @classmethod
-    def _serialized_fields(cls) -> List[Field]:
+    def _serialized_fields(cls) -> list[Field]:
         """
-        A mesh carries its geometry rather than the file it was read from, which the
-        process reading the json may not have.
+        A mesh carries its package URI or its geometry, in its own frame, rather than the
+        file it was read from, which the process reading the json may not have.
         """
         return [
             field_
             for field_ in super()._serialized_fields()
-            if field_.name != "filename"
+            if field_.name not in ("filename", "file_T_mesh")
         ]
 
-    def to_json(self, **kwargs) -> Dict[str, Any]:
+    def to_json(self, **kwargs) -> dict[str, Any]:
+        """
+        A mesh whose file lies in a ROS package is written as its :attr:`package_uri`
+        and without its geometry, which the reader resolves in its own install.
+        """
+        package_uri = self.package_uri
+        if package_uri is not None:
+            return {
+                **super().to_json(**kwargs),
+                "package_uri": package_uri,
+                "file_T_mesh": to_json(self.file_T_mesh, **kwargs),
+            }
         # Serialize the unscaled geometry and the scale separately. This is the same
         # mesh :attr:`mesh` exposes, so a deserialized mesh reproduces the original
         # rather than a differently tessellated version of the same file.
@@ -670,41 +839,40 @@ class Mesh(Shape):
         # survives serialization (e.g. across the ROS world synchronizer).
         if isinstance(base_mesh.visual, TextureVisuals):
             base_mesh.visual = base_mesh.visual.to_color()
-        mesh_dict = base_mesh.to_dict()
-        if base_mesh.visual.kind is not None:
-            mesh_dict["vertex_colors"] = np.asarray(
-                base_mesh.visual.vertex_colors
-            ).tolist()
-        file_type = self.filename.split(".")[-1]
-        return {
-            **super().to_json(**kwargs),
-            "mesh": mesh_dict,
-            "scale": to_json(self.scale, **kwargs),
-            "file_type": file_type,
-        }
+        geometry = _MeshGeometry(
+            vertices=base_mesh.vertices.view(np.ndarray),
+            faces=base_mesh.faces.view(np.ndarray),
+            vertex_colors=(
+                None
+                if base_mesh.visual.kind is None
+                else np.asarray(base_mesh.visual.vertex_colors)
+            ),
+        )
+        return {**super().to_json(**kwargs), "mesh": to_json(geometry, **kwargs)}
 
     @classmethod
-    def _from_json(cls, data: Dict[str, Any], **kwargs) -> Mesh:
+    def _from_json(cls, *, data: dict[str, Any], **kwargs: Any) -> Mesh:
+        """
+        Overrides :meth:`Shape._from_json` to read a mesh either from its package URI or
+        from its serialized geometry.
+        """
+        if "package_uri" in data:
+            mesh = super()._from_json(data=data, **kwargs)
+            mesh.filename = data["package_uri"]
+            mesh.file_T_mesh = from_json(data["file_T_mesh"], **kwargs)
+            return mesh
+        geometry = from_json(data["mesh"], **kwargs)
         # Recreate the trimesh without processing to preserve exact topology
-        vertex_colors = data["mesh"].get("vertex_colors")
         mesh = trimesh.Trimesh(
-            vertices=data["mesh"]["vertices"],
-            faces=data["mesh"]["faces"],
-            vertex_colors=vertex_colors,
+            vertices=geometry.vertices,
+            faces=geometry.faces,
+            vertex_colors=geometry.vertex_colors,
             process=False,
         )
-        origin = from_json(data["origin"], **kwargs)
-        scale = from_json(data["scale"], **kwargs)
-        file_type = data["file_type"]
-        # Export colored meshes as OBJ, which preserves per-vertex colors and is
-        # readable by the visualizer and the collision loader.
-        if vertex_colors is not None:
-            file_type = "obj"
         return cls.from_trimesh(
             mesh=mesh,
-            origin=origin,
-            scale=scale,
-            file_type=file_type,
+            origin=from_json(data["origin"], **kwargs),
+            scale=from_json(data["scale"], **kwargs),
             finish=from_json(data.get("finish"), **kwargs),
         )
 
@@ -756,11 +924,36 @@ class Mesh(Shape):
         return MeshFileSources().resolve(self.filename)
 
     @property
+    def package_uri(self) -> str | None:
+        """
+        The ``package://`` URI of the mesh's file, which every machine resolves in its
+        own install, or ``None`` when the file lies in no package's share directory.
+        """
+        if self.filename.startswith("package://"):
+            return self.filename
+        parts = self.local_file.parts
+        if "share" not in parts[:-2]:
+            return None
+        share_index = len(parts) - 1 - parts[::-1].index("share")
+        return "package://" + "/".join(parts[share_index + 1 :])
+
+    @property
+    def stored_mesh(self) -> trimesh.Trimesh:
+        """
+        The mesh with exactly the vertices and faces its file stores, before this
+        shape's scale is applied.
+        """
+        return self._load_in_meters(str(self.local_file), process=False)
+
+    @property
     def unscaled_mesh(self) -> trimesh.Trimesh:
         """
-        The mesh exactly as the file describes it, before this shape's scale is applied.
+        The mesh :attr:`stored_mesh` describes, in the mesh's own frame
+        :attr:`file_T_mesh`, with its duplicate vertices welded unless it is coloured
+        per vertex, before this shape's scale is applied.
         """
-        mesh = self._load_in_meters(str(self.local_file), process=False)
+        mesh = self.stored_mesh
+        mesh.apply_transform(np.linalg.inv(self.file_T_mesh.to_np()))
         if mesh.visual.kind != "vertex":
             # Welding duplicate vertices is what makes a mesh watertight, which volume
             # and boolean operations require; formats like STL give every face its own
@@ -803,7 +996,7 @@ class Mesh(Shape):
 
     @classmethod
     def from_file(
-        cls, file_path: str, texture_file_path: Optional[str] = None, **kwargs
+        cls, file_path: str, texture_file_path: str | None = None, **kwargs
     ) -> Mesh:
         """
         Create a Mesh from a file path.
@@ -823,9 +1016,9 @@ class Mesh(Shape):
     def from_ply_file(
         cls,
         ply_file_path: str,
-        texture_file_path: Optional[str] = None,
-        origin: Optional[HomogeneousTransformationMatrix] = None,
-        scale: Optional[Scale] = None,
+        texture_file_path: str | None = None,
+        origin: HomogeneousTransformationMatrix | None = None,
+        scale: Scale | None = None,
     ) -> Mesh:
         """
         Create a Mesh from a PLY file path and an optional texture file path.
@@ -868,7 +1061,7 @@ class Mesh(Shape):
             mesh=mesh,
             origin=origin,
             scale=scale,
-            file_type="obj",
+            file_type=MeshFileFormat.OBJ,
             texture_file_path=texture_file_path,
         )
 
@@ -876,14 +1069,14 @@ class Mesh(Shape):
     def from_trimesh(
         cls,
         mesh: trimesh.Trimesh,
-        origin: Optional[HomogeneousTransformationMatrix] = None,
-        scale: Optional[Scale] = None,
-        uv: Optional[np.ndarray] = None,
-        texture_file_path: Optional[str] = None,
-        directory: Optional[Path] = None,
-        file_type: str = "obj",
-        finish: Optional[SurfaceFinish] = None,
-    ) -> "Mesh":
+        origin: HomogeneousTransformationMatrix | None = None,
+        scale: Scale | None = None,
+        uv: np.ndarray | None = None,
+        texture_file_path: str | None = None,
+        directory: Path | None = None,
+        file_type: MeshFileFormat = MeshFileFormat.GLB,
+        finish: SurfaceFinish | None = None,
+    ) -> Mesh:
         """
         Create a Mesh by exporting a trimesh to a file.
 
@@ -937,10 +1130,10 @@ class Mesh(Shape):
     @classmethod
     def box(
         cls,
-        extents: Tuple[float, float, float] = (1.0, 1.0, 1.0),
-        origin: Optional[HomogeneousTransformationMatrix] = None,
-        scale: Optional[Scale] = None,
-    ) -> "Mesh":
+        extents: tuple[float, float, float] = (1.0, 1.0, 1.0),
+        origin: HomogeneousTransformationMatrix | None = None,
+        scale: Scale | None = None,
+    ) -> Mesh:
         """
         Create a box-shaped Mesh.
 
@@ -960,8 +1153,8 @@ class Mesh(Shape):
         cls,
         side: float,
         height: float,
-        origin: Optional[HomogeneousTransformationMatrix] = None,
-    ) -> "Mesh":
+        origin: HomogeneousTransformationMatrix | None = None,
+    ) -> Mesh:
         """
         Create an upright prism of equilateral cross-section, its apex pointing along +x.
 
@@ -991,8 +1184,8 @@ class Mesh(Shape):
         faces: np.ndarray,
         origin: np.ndarray,
         scale: np.ndarray,
-        uv: Optional[np.ndarray] = None,
-        texture_file_path: Optional[str] = None,
+        uv: np.ndarray | None = None,
+        texture_file_path: str | None = None,
     ) -> Mesh:
         """
         Create a mesh from vertices, faces, origin, and scale.
@@ -1016,8 +1209,8 @@ class Mesh(Shape):
     @classmethod
     def from_3d_points(
         cls,
-        points_3d: List[Point3],
-        reference_frame: Optional[KinematicStructureEntity] = None,
+        points_3d: list[Point3],
+        reference_frame: KinematicStructureEntity | None = None,
         minimum_thickness: float = 0.005,
         singular_value_ratio_tolerance: float = 1e-7,
     ) -> Self:
@@ -1037,9 +1230,9 @@ class Mesh(Shape):
         """
         points = np.asarray([point.to_np()[:3] for point in points_3d], dtype=float)
         points = np.unique(points, axis=0)
-        assert (
-            len(points) >= 3
-        ), "At least 4 unique points are required to define a 3D region."
+        assert len(points) >= 3, (
+            "At least 4 unique points are required to define a 3D region."
+        )
 
         centered_points = points - points.mean(axis=0, keepdims=True)
         assert np.any(centered_points), "Points must not be all identical."
@@ -1272,7 +1465,7 @@ class CoordinateBounds(Bounds[npt.NDArray[np.float64]]):
 
     def clip_segment(
         self, start: npt.NDArray[np.float64], direction: npt.NDArray[np.float64]
-    ) -> Optional[SimpleInterval]:
+    ) -> SimpleInterval | None:
         """
         Clip the parametrized segment ``start + t * direction`` (``t`` in ``[0, 1]``)
         against this region, using the slab method.
@@ -1305,14 +1498,16 @@ class CoordinateBounds(Bounds[npt.NDArray[np.float64]]):
             t_max = min(t_max, t_exit)
             if t_min > t_max:
                 return None
-        return SimpleInterval.from_data(t_min, t_max, Bound.CLOSED, Bound.CLOSED)
+        return SimpleInterval.from_data(
+            lower=t_min, upper=t_max, left=Bound.CLOSED, right=Bound.CLOSED
+        )
 
 
 PointT = TypeVar("PointT", bound=Point)
 """
 The point type an :class:`AxisAlignedBox` subclass is asked about --
-:class:`~semantic_digital_twin.spatial_types.Point3` for a box expressed over three
-axes, :class:`~semantic_digital_twin.spatial_types.Point2` for one expressed over a
+:class:`~krrood_spatial_math.spatial_types.Point3` for a box expressed over three
+axes, :class:`~krrood_spatial_math.spatial_types.Point2` for one expressed over a
 plane.
 """
 
@@ -1340,15 +1535,15 @@ class AxisAlignedBox(BoundsInterface[PointT], ABC):
         :return: The absolute interval this axis spans.
         """
         return SimpleInterval.from_data(
-            float(origin_component + minimum),
-            float(origin_component + maximum),
-            Bound.CLOSED,
-            Bound.CLOSED,
+            lower=float(origin_component + minimum),
+            upper=float(origin_component + maximum),
+            left=Bound.CLOSED,
+            right=Bound.CLOSED,
         )
 
     @classmethod
     @abstractmethod
-    def axes(cls) -> Tuple[SpatialVariables, ...]:
+    def axes(cls) -> tuple[SpatialVariables, ...]:
         """
         :return: The spatial axes this box type is expressed over, in a fixed order
             matching :attr:`_ordered_intervals`.
@@ -1357,7 +1552,7 @@ class AxisAlignedBox(BoundsInterface[PointT], ABC):
 
     @property
     @abstractmethod
-    def _ordered_intervals(self) -> Tuple[SimpleInterval, ...]:
+    def _ordered_intervals(self) -> tuple[SimpleInterval, ...]:
         """
         :return: This box's interval along each of :meth:`axes`, in the same order.
         """
@@ -1381,7 +1576,7 @@ class AxisAlignedBox(BoundsInterface[PointT], ABC):
         raise NotImplementedError
 
     @abstractmethod
-    def get_points(self) -> List[PointT]:
+    def get_points(self) -> list[PointT]:
         """
         :return: This box's corners, in its own local frame.
         """
@@ -1391,7 +1586,7 @@ class AxisAlignedBox(BoundsInterface[PointT], ABC):
     @abstractmethod
     def from_simple_event(
         cls, simple_event: SimpleEvent, origin: HomogeneousTransformationMatrix
-    ) -> List[Self]:
+    ) -> list[Self]:
         """
         Create a list of bounding boxes from a simple random event.
 
@@ -1421,12 +1616,12 @@ class AxisAlignedBox(BoundsInterface[PointT], ABC):
     def upper(self) -> PointT:
         return self._corner_at([interval.upper for interval in self._ordered_intervals])
 
-    def _corner_at(self, coordinates: List[float]) -> PointT:
+    def _corner_at(self, coordinates: list[float]) -> PointT:
         """
         :param coordinates: The corner's coordinate along each of :meth:`axes`.
         :return: The corner, in the reference frame of the box's origin.
         """
-        point_type = self.get_type_of_generic_parameter(PointT)
+        point_type = self.get_type_of_generic_parameter(parameter=PointT)
         return point_type(*coordinates, reference_frame=self.origin.reference_frame)
 
     def to_array_bounds(self) -> CoordinateBounds:
@@ -1443,7 +1638,7 @@ class AxisAlignedBox(BoundsInterface[PointT], ABC):
         intervals = self._ordered_intervals
         lower = np.array([interval.lower for interval in intervals], dtype=np.float64)
         upper = np.array([interval.upper for interval in intervals], dtype=np.float64)
-        return CoordinateBounds(lower, upper)
+        return CoordinateBounds(lower=lower, upper=upper)
 
     @classmethod
     def from_array_bounds(
@@ -1513,7 +1708,7 @@ class AxisAlignedBox(BoundsInterface[PointT], ABC):
             min_corner, max_corner, reference_T_new_origin
         )
 
-    def intersection_with(self, other: Self) -> Optional[Self]:
+    def intersection_with(self, other: Self) -> Self | None:
         """
         Compute the intersection of two bounding boxes.
 
@@ -1522,7 +1717,9 @@ class AxisAlignedBox(BoundsInterface[PointT], ABC):
             intersect.
         """
         other_in_same_frame = other.transform_to_origin(self.origin)
-        result = self.simple_event.intersection_with(other_in_same_frame.simple_event)
+        result = self.simple_event.intersection_with(
+            other=other_in_same_frame.simple_event
+        )
         if result.is_empty():
             return None
         return self.__class__.from_simple_event(result, self.origin)[0]
@@ -1576,11 +1773,11 @@ class VolumetricBoundingBox(AxisAlignedBox[Point3]):
         )
 
     @classmethod
-    def axes(cls) -> Tuple[SpatialVariables, ...]:
+    def axes(cls) -> tuple[SpatialVariables, ...]:
         return (SpatialVariables.x, SpatialVariables.y, SpatialVariables.z)
 
     @property
-    def _ordered_intervals(self) -> Tuple[SimpleInterval, ...]:
+    def _ordered_intervals(self) -> tuple[SimpleInterval, ...]:
         return (self.x_interval, self.y_interval, self.z_interval)
 
     @property
@@ -1631,7 +1828,7 @@ class VolumetricBoundingBox(AxisAlignedBox[Point3]):
         return self.depth * self.width * self.height
 
     @property
-    def dimensions(self) -> List[float]:
+    def dimensions(self) -> list[float]:
         """
         :return: The dimensions of the bounding box as a list [width, depth, height].
         """
@@ -1678,12 +1875,12 @@ class VolumetricBoundingBox(AxisAlignedBox[Point3]):
             point, self.origin.reference_frame
         )
         x, y, z = (float(point_in_bb.x), float(point_in_bb.y), float(point_in_bb.z))
-        return self.simple_event.contains((x, y, z))
+        return self.simple_event.contains(item=(x, y, z))
 
     @classmethod
     def from_simple_event(
         cls, simple_event: SimpleEvent, origin: HomogeneousTransformationMatrix
-    ) -> List[Self]:
+    ) -> list[Self]:
         """
         Create a list of bounding boxes from a simple random event.
 
@@ -1761,7 +1958,7 @@ class VolumetricBoundingBox(AxisAlignedBox[Point3]):
             origin=origin,
         )
 
-    def get_points(self) -> List[Point3]:
+    def get_points(self) -> list[Point3]:
         """
         Get the 8 corners of the bounding box as Point3 objects.
 
@@ -1787,9 +1984,9 @@ class VolumetricBoundingBox(AxisAlignedBox[Point3]):
         :param min_point: The minimum point
         :param max_point: The maximum point
         """
-        assert (
-            min_point.reference_frame == max_point.reference_frame
-        ), "The reference frames of the minimum and maximum points must be the same."
+        assert min_point.reference_frame == max_point.reference_frame, (
+            "The reference frames of the minimum and maximum points must be the same."
+        )
         return cls(*min_point.to_np()[:3], *max_point.to_np()[:3], origin=origin)
 
     def as_shape(self) -> Box:
@@ -1857,11 +2054,11 @@ class PlanarBoundingBox(AxisAlignedBox[Point2]):
         return hash((self.min_x, self.min_y, self.max_x, self.max_y))
 
     @classmethod
-    def axes(cls) -> Tuple[SpatialVariables, ...]:
+    def axes(cls) -> tuple[SpatialVariables, ...]:
         return (SpatialVariables.x, SpatialVariables.y)
 
     @property
-    def _ordered_intervals(self) -> Tuple[SimpleInterval, ...]:
+    def _ordered_intervals(self) -> tuple[SimpleInterval, ...]:
         return (self.x_interval, self.y_interval)
 
     @property
@@ -1887,7 +2084,7 @@ class PlanarBoundingBox(AxisAlignedBox[Point2]):
         return self.max_y - self.min_y
 
     @property
-    def dimensions(self) -> List[float]:
+    def dimensions(self) -> list[float]:
         """
         :return: The dimensions of the bounding box as a list [depth, width].
         """
@@ -1935,7 +2132,7 @@ class PlanarBoundingBox(AxisAlignedBox[Point2]):
             point, self.origin.reference_frame
         )
         x, y = float(point_in_box_frame.x), float(point_in_box_frame.y)
-        return self.simple_event.contains((x, y))
+        return self.simple_event.contains(item=(x, y))
 
     def extrude(self, half_height: float) -> VolumetricBoundingBox:
         """
@@ -1958,7 +2155,7 @@ class PlanarBoundingBox(AxisAlignedBox[Point2]):
     @classmethod
     def from_simple_event(
         cls, simple_event: SimpleEvent, origin: HomogeneousTransformationMatrix
-    ) -> List[Self]:
+    ) -> list[Self]:
         """
         Create a list of bounding boxes from a simple random event.
 
@@ -1974,7 +2171,7 @@ class PlanarBoundingBox(AxisAlignedBox[Point2]):
             result.append(cls(x.lower, y.lower, x.upper, y.upper, origin))
         return result
 
-    def get_points(self) -> List[Point2]:
+    def get_points(self) -> list[Point2]:
         """
         Get the 4 corners of the bounding box as ``Point2`` objects, in the box's own
         local frame.

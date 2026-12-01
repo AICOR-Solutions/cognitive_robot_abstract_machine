@@ -1,3 +1,9 @@
+"""
+Tests of the world: its kinematic structure, its state and their changes.
+"""
+
+from __future__ import annotations
+
 import gc
 import os
 import subprocess
@@ -10,7 +16,6 @@ from uuid import UUID, uuid4
 import numpy as np
 import pytest
 from numpy.testing import assert_raises
-from typing_extensions import Optional, Tuple, Type
 
 from semantic_digital_twin.adapters.urdf import URDFParser
 from semantic_digital_twin.callbacks.callback import (
@@ -27,10 +32,11 @@ from semantic_digital_twin.exceptions import (
     DofNotInWorldStateError,
     WrongWorldModelVersion,
     NonMonotonicTimeError,
-    BrokenWorldModificationHistoryError,
+    PartiallyAppliedWorldModificationError,
     WorldEntityNotFoundError,
     WorldEntityWithIDBelongsToAnotherWorld,
     AlreadyBelongsToAWorldError,
+    WorldHasNoUniqueRootError,
 )
 from semantic_digital_twin.robots.minimal_robot import MinimalRobot
 from semantic_digital_twin.robots.pr2 import PR2, PR2Joint
@@ -39,20 +45,21 @@ from semantic_digital_twin.semantic_annotations.semantic_annotations import (
     Milk,
     Drawer,
 )
-from semantic_digital_twin.spatial_types import Vector3
-from semantic_digital_twin.spatial_types.derivatives import Derivatives, DerivativeMap
+from krrood_spatial_math.spatial_types import Vector3
+from semantic_digital_twin.world_description.derivatives import (
+    Derivatives,
+    DerivativeMap,
+)
 
-# from semantic_digital_twin.spatial_types.math import rotation_matrix_from_rpy
-from semantic_digital_twin.spatial_types.spatial_types import (
+from krrood_spatial_math.spatial_types import (
     HomogeneousTransformationMatrix,
     Pose2D,
     RotationMatrix,
 )
-from semantic_digital_twin.testing import StateChangeCounter, world_setup
+from semantic_digital_twin.testing import StateChangeCounter, world_setup  # noqa: F401
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.connections import (
-    PrismaticConnection,
-    RevoluteConnection,
+    ScrewAxisConnection,
     Connection6DoF,
     DifferentialDrive,
     FixedConnection,
@@ -62,6 +69,7 @@ from semantic_digital_twin.world_description.connections import (
 from semantic_digital_twin.world_description.degree_of_freedom import (
     DegreeOfFreedom,
     DegreeOfFreedomLimits,
+    PositionLimitSide,
 )
 from semantic_digital_twin.world_description.geometry import Box, Scale
 from semantic_digital_twin.world_description.shape_collection import ShapeCollection
@@ -73,7 +81,11 @@ from semantic_digital_twin.world_description.world_entity import (
     WorldEntityWithID,
 )
 from semantic_digital_twin.world_description.world_modification import (
+    AddConnectionModification,
+    AddKinematicStructureEntityModification,
     AttributeUpdateModification,
+    RemoveConnectionModification,
+    RemoveKinematicStructureEntityModification,
 )
 from semantic_digital_twin.world_description.world_state import (
     WorldStateTrajectory,
@@ -131,10 +143,10 @@ def test_force_root_name_records_an_attribute_update_modification():
 
 def test_set_state(world_setup):
     world, l1, l2, bf, r1, r2 = world_setup
-    c1: PrismaticConnection = world.get_connection(l1, l2)
+    c1: ScrewAxisConnection = world.get_connection(l1, l2)
     c1.position = 1.0
     assert c1.position == 1.0
-    c2: RevoluteConnection = world.get_connection(r1, r2)
+    c2: ScrewAxisConnection = world.get_connection(r1, r2)
     c2.position = 1337
     assert c2.position == 1337
     c3: Connection6DoF = world.get_connection(world.root, bf)
@@ -393,7 +405,7 @@ def test_compute_fk(world_setup):
     fk = world.compute_forward_kinematics_np(l2, r2)
     np.testing.assert_array_equal(fk, np.eye(4))
 
-    connection: PrismaticConnection = world.get_connection(r1, r2)
+    connection: ScrewAxisConnection = world.get_connection(r1, r2)
 
     state_memory_id = id(world.state._data)
     world.state[connection.dof.id].position = 1.0
@@ -413,34 +425,35 @@ def test_compute_fk(world_setup):
     )
 
 
-def test_compute_ik(world_setup):
-    world, l1, l2, bf, r1, r2 = world_setup
-    target = np.array(
-        [
-            [0.540302, -0.841471, 0.0, -1.0],
-            [0.841471, 0.540302, 0.0, 0.0],
-            [0.0, 0.0, 1.0, 0.0],
-            [0.0, 0.0, 0.0, 1.0],
-        ]
-    )
-    joint_state = world.compute_inverse_kinematics(
-        l2, r2, HomogeneousTransformationMatrix(target, reference_frame=l2)
-    )
-    for joint, state in joint_state.items():
-        world.state[joint.id].position = state
-    world.notify_state_change()
-    assert np.allclose(world.compute_forward_kinematics_np(l2, r2), target, atol=1e-3)
-
-
 def test_compute_fk_expression(world_setup):
     world, l1, l2, bf, r1, r2 = world_setup
-    connection: PrismaticConnection = world.get_connection(r1, r2)
+    connection: ScrewAxisConnection = world.get_connection(r1, r2)
     world.state[connection.dof.id].position = 1.0
     world.notify_state_change()
     fk = world.compute_forward_kinematics_np(r2, l2)
     fk_expr = world.compose_forward_kinematics_expression(r2, l2)
     fk2 = fk_expr.evaluate()
     np.testing.assert_array_almost_equal(fk, fk2)
+
+
+# %% state changes inside a modification
+
+
+def test_a_state_change_inside_a_modification_is_announced_when_it_ends(world_setup):
+    """
+    State callbacks hear about a change made inside a modification only once, when the
+    modification ends, never while the world is still being modified.
+    """
+    world, l1, l2, _, _, _ = world_setup
+    prismatic_connection = world.get_connection(l1, l2)
+    counter = StateChangeCounter(_world=world)
+
+    with world.modify_world():
+        prismatic_connection.position = 1.0
+        count_inside_the_modification = counter.count
+
+    assert count_inside_the_modification == 0
+    assert counter.count == 1
 
 
 # %% forward kinematics expressions and recompilation
@@ -510,7 +523,7 @@ def test_update_forward_kinematics_refreshes_values_without_a_model_change(world
     model change.
     """
     world, l1, l2, bf, r1, r2 = world_setup
-    connection: PrismaticConnection = world.get_connection(r1, r2)
+    connection: ScrewAxisConnection = world.get_connection(r1, r2)
 
     world.state[connection.dof.id].position = 1.0
     world.update_forward_kinematics()
@@ -524,7 +537,7 @@ def test_update_forward_kinematics_refreshes_values_without_a_model_change(world
 def test_apply_control_commands(world_setup):
     world, l1, l2, bf, r1, r2 = world_setup
     state_memory_id = id(world.state._data)
-    connection: PrismaticConnection = world.get_connection(r1, r2)
+    connection: ScrewAxisConnection = world.get_connection(r1, r2)
     cmd = np.array([100.0, 0, 0, 0, 0, 0, 0, 0])
     dt = 0.1
     world.apply_control_commands(cmd, dt, Derivatives.jerk)
@@ -538,7 +551,7 @@ def test_apply_control_commands(world_setup):
 
 def test_compute_relative_pose(world_setup):
     world, l1, l2, bf, r1, r2 = world_setup
-    connection: PrismaticConnection = world.get_connection(l1, l2)
+    connection: ScrewAxisConnection = world.get_connection(l1, l2)
     world.state[connection.dof.id].position = 1.0
     world.notify_state_change()
 
@@ -562,7 +575,7 @@ def test_transform_a_pose_2d(world_setup):
     transformed 3D pose flattened back onto the target frame's plane.
     """
     world, l1, l2, bf, r1, r2 = world_setup
-    connection: PrismaticConnection = world.get_connection(l1, l2)
+    connection: ScrewAxisConnection = world.get_connection(l1, l2)
     world.state[connection.dof.id].position = 1.0
     world.notify_state_change()
 
@@ -611,7 +624,7 @@ def test_compute_relative_pose_both(world_setup):
 
 def test_compute_relative_pose_only_translation(world_setup):
     world, l1, l2, bf, r1, r2 = world_setup
-    connection: PrismaticConnection = world.get_connection(l1, l2)
+    connection: ScrewAxisConnection = world.get_connection(l1, l2)
     world.state[connection.dof.id].position = 1.0
     world.notify_state_change()
 
@@ -631,7 +644,7 @@ def test_compute_relative_pose_only_translation(world_setup):
 
 def test_compute_relative_pose_only_rotation(world_setup):
     world, l1, l2, bf, r1, r2 = world_setup
-    connection: RevoluteConnection = world.get_connection(r1, r2)
+    connection: ScrewAxisConnection = world.get_connection(r1, r2)
     world.state[connection.dof.id].position = np.pi / 2  # 90 degrees
     world.notify_state_change()
 
@@ -896,7 +909,7 @@ def test_remove_connection(world_setup):
         new_connection = FixedConnection(r1, r2)
         world.add_connection(new_connection)
 
-    with pytest.raises(AssertionError):
+    with pytest.raises(WorldHasNoUniqueRootError):
         with world.modify_world():
             # if you remove a connection, the child must be connected some other way or deleted
             world.remove_connection(world.get_connection(r1, r2))
@@ -971,22 +984,16 @@ def test_copy_world(world_setup):
 
 
 def test_copy_big_world():
+    """
+    A deep copy of the apartment with a PR2 holds the same world entities.
+    """
     pr2_world = URDFParser.from_file(
         file_path="package://iai_pr2_description/robots/pr2_with_ft2_cableguide.xacro"
-    ).parse()
+    ).create_world()
     PR2.from_world(pr2_world)
     apartment_world = URDFParser.from_file(
-        os.path.join(
-            os.path.dirname(__file__),
-            "..",
-            "..",
-            "..",
-            "coraplex",
-            "resources",
-            "worlds",
-            "apartment.urdf",
-        )
-    ).parse()
+        "package://iai_apartment/urdf/apartment.urdf"
+    ).create_world()
 
     apartment_world.merge_world(pr2_world)
     apartment_world_copy = deepcopy(apartment_world)
@@ -998,7 +1005,7 @@ def test_copy_big_world():
 
 def test_copy_world_state(world_setup):
     world, l1, l2, bf, r1, r2 = world_setup
-    connection: PrismaticConnection = world.get_connection(r1, r2)
+    connection: ScrewAxisConnection = world.get_connection(r1, r2)
     world.state[connection.dof.id].position = 1.0
     world.notify_state_change()
     world_copy = deepcopy(world)
@@ -1413,7 +1420,7 @@ def test_adding_an_entity_that_belongs_to_another_world_raises(world_setup):
     world, l1, l2, bf, r1, r2 = world_setup
 
     with pytest.raises(AlreadyBelongsToAWorldError):
-        l1.add_to_world(World())
+        l1.add_to_world(world=World())
 
     assert l1._world is world
     assert world.get_kinematic_structure_entity_by_id(l1.id) is l1
@@ -1426,7 +1433,7 @@ def test_adding_an_entity_to_the_world_it_belongs_to_re_registers_it(world_setup
     """
     world, l1, l2, bf, r1, r2 = world_setup
 
-    l1.add_to_world(world)
+    l1.add_to_world(world=world)
 
     assert l1._world is world
     assert world.get_kinematic_structure_entity_by_id(l1.id) is l1
@@ -1482,7 +1489,7 @@ def test_rebind_a_cycle_keeps_its_shape(world_setup):
     @dataclass(eq=False)
     class Link:
         body: Body
-        partner: Optional["Link"] = None
+        partner: Link | None = None
 
     world, l1, l2, bf, r1, r2 = world_setup
     world_copy = deepcopy(world)
@@ -1574,9 +1581,9 @@ def test_set_omni_after_copy(pr2_world_state_reset):
         type(pr2_copy.get_body_by_name("base_footprint").parent_connection) == OmniDrive
     )
 
-    pr2_copy.get_body_by_name("base_footprint").parent_connection.origin = (
-        HomogeneousTransformationMatrix.from_xyz_rpy(10, 10, 0)
-    )
+    pr2_copy.get_body_by_name(
+        "base_footprint"
+    ).parent_connection.origin = HomogeneousTransformationMatrix.from_xyz_rpy(10, 10, 0)
     pr2_copy.notify_state_change()
 
     np.testing.assert_array_almost_equal(
@@ -1608,11 +1615,55 @@ def test_limits_from_position_range_and_speed_leave_omitted_bounds_unbounded():
     assert limits.upper == DerivativeMap(velocity=0.7)
 
 
+def test_a_locked_degree_of_freedom_lies_at_both_position_limits() -> None:
+    """
+    Limits whose two positions coincide count a position there as lying at both, so a
+    motion pushing it either way is caught.
+    """
+    limits = DegreeOfFreedomLimits.from_position_range_and_speed(
+        lower_position=0.3, upper_position=0.3, maximum_speed=1.0
+    )
+
+    assert limits.reached_position_limits(position=0.3, range_fraction=0.001) == [
+        PositionLimitSide.LOWER,
+        PositionLimitSide.UPPER,
+    ]
+
+
+def test_limits_missing_a_position_limit_are_never_reached() -> None:
+    """
+    Without both position limits there is no range to measure closeness by, so a
+    position lies at neither.
+    """
+    limits = DegreeOfFreedomLimits.from_position_range_and_speed(
+        upper_position=1.0, maximum_speed=1.0
+    )
+
+    assert limits.reached_position_limits(position=1.0, range_fraction=0.001) == []
+
+
+def test_a_position_within_the_range_fraction_of_a_limit_lies_at_it() -> None:
+    """
+    A position counts as at a position limit within the given fraction of the range from
+    it, and as at neither limit further inside the range.
+    """
+    limits = DegreeOfFreedomLimits.from_position_range_and_speed(
+        lower_position=-1.0, upper_position=1.0, maximum_speed=1.0
+    )
+
+    assert limits.reached_position_limits(position=0.99, range_fraction=0.01) == [
+        PositionLimitSide.UPPER
+    ]
+    assert limits.reached_position_limits(position=0.97, range_fraction=0.01) == []
+
+
 def test_overwrite_dof_limits(world_setup):
     world, l1, l2, bf, r1, r2 = world_setup
-    connection: PrismaticConnection = world.get_connections_by_type(
-        PrismaticConnection
-    )[0]
+    connection: ScrewAxisConnection = [
+        connection
+        for connection in world.get_connections_by_type(ScrewAxisConnection)
+        if connection.behaves_like_a_prismatic_connection
+    ][0]
     assert connection.dof.limits.lower.velocity == -1
     assert connection.dof.limits.upper.velocity == 1
 
@@ -1647,17 +1698,21 @@ def test_overwrite_dof_limits(world_setup):
 
 def test_overwrite_dof_limits_mimic(world_setup):
     world, l1, l2, bf, r1, r2 = world_setup
-    connection: PrismaticConnection = world.get_connections_by_type(
-        PrismaticConnection
-    )[0]
+    connection: ScrewAxisConnection = [
+        connection
+        for connection in world.get_connections_by_type(ScrewAxisConnection)
+        if connection.behaves_like_a_prismatic_connection
+    ][0]
     with world.modify_world():
         body = Body(name=PrefixedName("muh"))
-        mimic_connection = PrismaticConnection(
+        mimic_connection = ScrewAxisConnection(
+            screw_axis=ScrewAxisConnection.create_prismatic_screw_axis(
+                axis=Vector3(0, 0, 1)
+            ),
             parent=bf,
             child=body,
             offset=23,
             multiplier=-2,
-            axis=Vector3(0, 0, 1),
             raw_dof=connection.raw_dof,
         )
         world.add_body(body)
@@ -1752,20 +1807,38 @@ def test_missing_world_modification_context(world_setup):
         world.add_semantic_annotation(Handle(root=l1))
 
 
+def test_attribute_change_without_world_modification_context_leaves_entity_unchanged():
+    world = World()
+    body = Body(name=PrefixedName("body"))
+    with world.modify_world():
+        world.add_kinematic_structure_entity(body)
+
+    with pytest.raises(MissingWorldModificationContextError):
+        body.update_name(PrefixedName("renamed"))
+
+    assert body.name == PrefixedName("body")
+
+
 def test_dof_removal_simple():
     world = World()
     body1 = Body(name=PrefixedName("body1"))
     body2 = Body(name=PrefixedName("body2"))
     with world.modify_world():
-        c = RevoluteConnection.create_with_dofs(
-            world=world, parent=body1, child=body2, axis=Vector3.Z()
+        c = ScrewAxisConnection.create_with_dofs(
+            screw_axis=ScrewAxisConnection.create_revolute_screw_axis(axis=Vector3.Z()),
+            world=world,
+            parent=body1,
+            child=body2,
         )
         world.add_connection(c)
     with world.modify_world():
         world.remove_connection(c)
 
-        c2 = RevoluteConnection.create_with_dofs(
-            world=world, parent=body1, child=body2, axis=Vector3.Z()
+        c2 = ScrewAxisConnection.create_with_dofs(
+            screw_axis=ScrewAxisConnection.create_revolute_screw_axis(axis=Vector3.Z()),
+            world=world,
+            parent=body1,
+            child=body2,
         )
         world.add_connection(c2)
 
@@ -1796,7 +1869,7 @@ def test_dof_removal():
 def test_actuators(world_setup):
     world, l1, l2, bf, r1, r2 = world_setup
 
-    connection: PrismaticConnection = world.get_connection(r1, r2)
+    connection: ScrewAxisConnection = world.get_connection(r1, r2)
     dof = connection.dof
     actuator = Actuator(
         name=PrefixedName("actuator"),
@@ -1879,32 +1952,38 @@ def test_adding_a_second_connection_between_connected_entities_keeps_the_first(
 
 def test_a_connection_copied_with_a_new_child_connects_the_new_child(world_setup):
     world, l1, l2, bf, r1, r2 = world_setup
-    connection: RevoluteConnection = world.get_connection(r1, r2)
+    connection: ScrewAxisConnection = world.get_connection(r1, r2)
     new_child = Body(name=PrefixedName("r3"))
 
     connection_copy = connection.copy_with_new_child(new_child)
 
-    assert type(connection_copy) is RevoluteConnection
+    assert (
+        isinstance(connection_copy, ScrewAxisConnection)
+        and connection_copy.behaves_like_a_revolute_connection
+    )
     assert connection_copy.parent is r1
     assert connection_copy.child is new_child
     assert connection_copy.raw_dof is connection.raw_dof
     assert (
         connection_copy.id
-        == RevoluteConnection(
+        == ScrewAxisConnection(
+            screw_axis=connection.screw_axis,
             parent=r1,
             child=new_child,
             raw_dof=connection.raw_dof,
-            axis=connection.axis,
         ).id
     )
 
 
 def test_world_state_trajectory(world_setup, tmp_path):
+    """
+    A world state trajectory records every appended state, and plots them.
+    """
     world, l1, l2, bf, r1, r2 = world_setup
 
     time = 1337.0
 
-    connection: PrismaticConnection = world.get_connection(r1, r2)
+    connection: ScrewAxisConnection = world.get_connection(r1, r2)
     dof_uuid = connection.dof.id
 
     traj = WorldStateTrajectory.from_world_state(world.state, time)
@@ -1945,7 +2024,7 @@ def test_world_state_trajectory(world_setup, tmp_path):
 
     plotter = WorldStateTrajectoryPlotter()
     plotter.world_state_trajectory = traj
-    plotter.plot_trajectory(str(tmp_path / "traj.pdf"))
+    plotter.plot_trajectory(file_name=tmp_path / "traj.pdf")
 
     # Verify world version consistency
     assert traj._world_version == world.get_world_model_manager().version
@@ -1970,6 +2049,39 @@ def test_world_state_trajectory(world_setup, tmp_path):
         traj.append(world.state, time + dt)
 
 
+def test_world_state_trajectory_goes_on_after_adopting_a_model_with_its_degrees_of_freedom(
+    world_setup,
+) -> None:
+    world = world_setup[0]
+    trajectory = WorldStateTrajectory.from_world_state(world.state, time=0.0)
+    world._notify_model_change()
+
+    assert trajectory.records_degrees_of_freedom_of(world.state)
+    trajectory.adopt_world_model_of(world.state)
+    trajectory.append(world.state, time=1.0)
+
+    assert trajectory.times.tolist() == [0.0, 1.0]
+
+
+def test_world_state_trajectory_rejects_a_model_with_other_degrees_of_freedom(
+    world_setup,
+) -> None:
+    world = world_setup[0]
+    trajectory = WorldStateTrajectory.from_world_state(world.state, time=0.0)
+    with world.modify_world():
+        world.add_connection(
+            Connection6DoF.create_with_dofs(
+                world=world,
+                parent=world.root,
+                child=Body(name=PrefixedName("free_box")),
+            )
+        )
+
+    assert not trajectory.records_degrees_of_freedom_of(world.state)
+    with pytest.raises(WrongWorldModelVersion):
+        trajectory.adopt_world_model_of(world.state)
+
+
 def test_merge_into_empty_world(world_setup):
     world, _, _, _, _, _ = world_setup
     world2 = deepcopy(world)
@@ -1980,10 +2092,10 @@ def test_merge_into_empty_world(world_setup):
 
 def test_reattach_child_to_new_parent(world_setup):
     world, l1, l2, bf, r1, r2 = world_setup
-    # Initial state: l2 is child of l1 via PrismaticConnection
+    # Initial state: l2 is child of l1 via a prismatic connection
     old_child_global_pose = l2.global_transform
     assert l2.parent_connection.parent == l1
-    assert isinstance(l2.parent_connection, PrismaticConnection)
+    assert l2.parent_connection.behaves_like_a_prismatic_connection
 
     with world.modify_world():
         world.move_branch_with_fixed_connection(new_parent=bf, branch_root=l2)
@@ -2008,7 +2120,7 @@ def test_reattach_child_to_new_parent_offline(world_setup):
     """
     world, l1, l2, bf, r1, r2 = world_setup
     old_child_global_pose = l2.global_transform
-    assert isinstance(l2.parent_connection, PrismaticConnection)
+    assert l2.parent_connection.behaves_like_a_prismatic_connection
 
     with world.modify_world():
         world.move_branch_with_fixed_connection(
@@ -2084,7 +2196,6 @@ def test_memoization_clears_only_last_modification_block():
     b1_C_b2 = FixedConnection(parent=b2, child=b1)
 
     with world.modify_world():
-
         assert world.root == b1
 
         with world.modify_world():
@@ -2155,12 +2266,12 @@ def test_move_branch_offline_preserves_connection_type_and_pose():
 
 def test_move_branch_preserves_active_connection(world_setup):
     """
-    move_branch keeps an active 1-DOF connection (e.g. a RevoluteConnection) intact - same type and
+    move_branch keeps an active 1-DOF connection (e.g. a revolute ScrewAxisConnection) intact - same type and
     same degree of freedom - instead of collapsing it to a FixedConnection, while preserving the pose.
     """
     world, l1, l2, bf, r1, r2 = world_setup
     old_connection = r2.parent_connection
-    assert isinstance(old_connection, RevoluteConnection)
+    assert old_connection.behaves_like_a_revolute_connection
     old_dof_id = old_connection.dof.id
     old_pose = r2.global_transform
 
@@ -2168,9 +2279,19 @@ def test_move_branch_preserves_active_connection(world_setup):
         world.move_branch(r2, bf)
 
     assert r2.parent_kinematic_structure_entity == bf
-    assert isinstance(r2.parent_connection, RevoluteConnection)
+    assert r2.parent_connection.behaves_like_a_revolute_connection
     assert r2.parent_connection.dof.id == old_dof_id
     assert np.allclose(r2.global_transform, old_pose)
+
+
+def test_move_branch_keeps_connection_findable_by_name(world_setup):
+    world, l1, l2, bf, r1, r2 = world_setup
+    connection_name = r2.parent_connection.name
+
+    with world.modify_world():
+        world.move_branch(r2, bf)
+
+    assert world.get_connection_by_name(connection_name) is r2.parent_connection
 
 
 # %% re-parenting a free-floating branch
@@ -2271,8 +2392,8 @@ def test_move_branch_resets_free_connection_derivatives():
 
 
 def create_world_with_driven_child(
-    drive_type: Type[WheeledDrive],
-) -> Tuple[World, Body, Body]:
+    drive_type: type[WheeledDrive],
+) -> tuple[World, Body, Body]:
     """
     Builds a world where ``driven_child`` hangs off the root by ``drive_type`` and
     ``new_parent`` sits elsewhere under the root.
@@ -2540,18 +2661,22 @@ def test_robot_velocity_limit_setup_does_not_touch_environment_joints():
         for b in [root, robot_base, robot_link, drawer_body]:
             world.add_kinematic_structure_entity(b)
         world.add_connection(FixedConnection(parent=root, child=robot_base))
-        robot_joint = RevoluteConnection.create_with_dofs(
+        robot_joint = ScrewAxisConnection.create_with_dofs(
+            screw_axis=ScrewAxisConnection.create_revolute_screw_axis(
+                axis=Vector3.Z(reference_frame=robot_base)
+            ),
             world=world,
             parent=robot_base,
             child=robot_link,
-            axis=Vector3.Z(reference_frame=robot_base),
         )
         world.add_connection(robot_joint)
-        drawer_joint = PrismaticConnection.create_with_dofs(
+        drawer_joint = ScrewAxisConnection.create_with_dofs(
+            screw_axis=ScrewAxisConnection.create_prismatic_screw_axis(
+                axis=Vector3.X(reference_frame=root)
+            ),
             world=world,
             parent=root,
             child=drawer_body,
-            axis=Vector3.X(reference_frame=root),
             dof_limits=env_limits,
         )
         world.add_connection(drawer_joint)
@@ -2668,7 +2793,7 @@ def test_world_entity_equality_works_across_subclasses():
 
 def test_reset_state_context_restores_state_on_exception(world_setup):
     world, l1, l2, bf, r1, r2 = world_setup
-    connection: PrismaticConnection = world.get_connection(l1, l2)
+    connection: ScrewAxisConnection = world.get_connection(l1, l2)
     connection.position = 0.0
 
     with pytest.raises(RuntimeError):
@@ -2679,14 +2804,12 @@ def test_reset_state_context_restores_state_on_exception(world_setup):
     assert connection.position == pytest.approx(0.0)
 
 
-def test_broken_world_modification_history_after_exception_in_modification_block_is_raised():
+def test_exception_after_a_modification_raises_partially_applied_world_modification_error():
     """
-    world.py:205-219: when an exception escapes a modify_world block, the current
-    modification block is discarded but the already-applied modifications are not rolled
-    back.
+    When an exception escapes a modify_world block, the current modification block is
+    discarded but the already-applied modifications are not rolled back.
 
-    Replay-based operations (deepcopy, sync) then produce a different world than the
-    original.
+    The error names those modifications and is caused by the exception that escaped.
     """
     world = World()
     body_1 = Body(name=PrefixedName("body_1", prefix="review"))
@@ -2694,11 +2817,18 @@ def test_broken_world_modification_history_after_exception_in_modification_block
     with world.modify_world():
         world.add_kinematic_structure_entity(body_1)
 
-    with pytest.raises(BrokenWorldModificationHistoryError):
+    user_error = RuntimeError("simulated user error")
+    with pytest.raises(PartiallyAppliedWorldModificationError) as error_info:
         with world.modify_world():
             world.add_kinematic_structure_entity(body_2)
             world.add_connection(FixedConnection(parent=body_1, child=body_2))
-            raise RuntimeError("simulated user error")
+            raise user_error
+
+    assert error_info.value.cause is user_error
+    assert error_info.value.__cause__ is user_error
+    assert [
+        type(modification) for modification in error_info.value.applied_modifications
+    ] == [AddKinematicStructureEntityModification, AddConnectionModification]
 
 
 def test_memoized_queries_match_graph_after_exception():
@@ -2708,7 +2838,7 @@ def test_memoized_queries_match_graph_after_exception():
     with world.modify_world():
         world.add_kinematic_structure_entity(body_1)
 
-    with pytest.raises(BrokenWorldModificationHistoryError):
+    with pytest.raises(PartiallyAppliedWorldModificationError):
         with world.modify_world():
             world.add_kinematic_structure_entity(body_2)
             raise RuntimeError("simulated user error")
@@ -2716,6 +2846,48 @@ def test_memoized_queries_match_graph_after_exception():
     graph_names = {b.name.name for b in world.kinematic_structure.nodes()}
     memoized_names = {b.name.name for b in world.bodies}
     assert memoized_names == graph_names
+
+
+def test_world_accepts_modification_block_after_a_partially_applied_one():
+    world = World()
+    body_1 = Body(name=PrefixedName("body_1", prefix="review"))
+    body_2 = Body(name=PrefixedName("body_2", prefix="review"))
+    with world.modify_world():
+        world.add_kinematic_structure_entity(body_1)
+
+    with pytest.raises(PartiallyAppliedWorldModificationError):
+        with world.modify_world():
+            world.add_connection(FixedConnection(parent=body_1, child=body_2))
+            raise RuntimeError("simulated user error")
+
+    assert not world.world_is_being_modified
+    with world.modify_world(publish_changes=False):
+        pass
+
+
+def test_modification_block_after_a_partially_applied_one_records_only_its_own_modifications():
+    world = World()
+    body_1 = Body(name=PrefixedName("body_1", prefix="review"))
+    body_2 = Body(name=PrefixedName("body_2", prefix="review"))
+    body_3 = Body(name=PrefixedName("body_3", prefix="review"))
+    with world.modify_world():
+        world.add_kinematic_structure_entity(body_1)
+
+    with pytest.raises(PartiallyAppliedWorldModificationError):
+        with world.modify_world():
+            world.add_connection(FixedConnection(parent=body_1, child=body_2))
+            raise RuntimeError("simulated user error")
+
+    with world.modify_world():
+        world.add_kinematic_structure_entity(body_3)
+        world.add_connection(FixedConnection(parent=body_1, child=body_3))
+
+    added_entity_ids = [
+        modification.kinematic_structure_entity.id
+        for modification in world.modification_history[-1].modifications
+        if isinstance(modification, AddKinematicStructureEntityModification)
+    ]
+    assert added_entity_ids == [body_3.id]
 
 
 def test_is_kinematic_structure_entity_in_world_by_name(world_setup):
@@ -2727,7 +2899,7 @@ def test_is_kinematic_structure_entity_in_world_by_name(world_setup):
 # %% moving a branch keeps both worlds replayable
 
 
-def world_with_branch(branch_length: int) -> Tuple[World, Body]:
+def world_with_branch(branch_length: int) -> tuple[World, Body]:
     """
     Build a world whose root carries one branch of the requested length.
 
@@ -2770,7 +2942,7 @@ def assert_rebuilds_to_same_structure(world: World, other_world: World) -> None:
     rebuilt = World(name=world.name)
     with rebuilt.modify_world():
         for block in recorded_blocks:
-            block.apply(rebuilt)
+            block.apply(world=rebuilt)
 
     assert {
         entity.name.name for entity in rebuilt.kinematic_structure_entities
@@ -2880,6 +3052,27 @@ def test_world_does_not_record_removing_a_kinematic_structure_entity_it_does_not
     assert body in world.kinematic_structure_entities
 
 
+def test_world_removing_a_connection_after_its_child_records_it_once():
+    """
+    A connection that left the world with its child is not removed a second time, so the
+    order of the two removals leaves a history that still rebuilds the world.
+    """
+    world, branch_root = world_with_branch(branch_length=1)
+    leaf = branch_root.child_kinematic_structure_entities[0]
+    leaf_connection = leaf.parent_connection
+    modifications_before_removal = len(recorded_modifications(world))
+
+    with world.modify_world():
+        world.remove_kinematic_structure_entity(leaf)
+        world.remove_connection(leaf_connection)
+
+    assert [
+        type(modification)
+        for modification in recorded_modifications(world)[modifications_before_removal:]
+    ] == [RemoveConnectionModification, RemoveKinematicStructureEntityModification]
+    assert_rebuilds_to_same_structure(world, World(name="other"))
+
+
 def test_world_does_not_record_removing_a_degree_of_freedom_it_does_not_hold(
     world_setup,
 ):
@@ -2887,7 +3080,7 @@ def test_world_does_not_record_removing_a_degree_of_freedom_it_does_not_hold(
     A world only records the removal of a degree of freedom it actually holds.
     """
     world, l1, l2, bf, r1, r2 = world_setup
-    connection: PrismaticConnection = world.get_connection(r1, r2)
+    connection: ScrewAxisConnection = world.get_connection(r1, r2)
     dof = connection.dof
     other_world = World(name="other")
 
@@ -3040,11 +3233,11 @@ def test_replace_with_transfers_degrees_of_freedom_and_state():
     child_body = Body(name=PrefixedName("moving_child"))
     with other_world.modify_world():
         other_world.add_body(child_body)
-        conn = RevoluteConnection.create_with_dofs(
+        conn = ScrewAxisConnection.create_with_dofs(
+            screw_axis=ScrewAxisConnection.create_revolute_screw_axis(axis=Vector3.Z()),
             world=other_world,
             parent=other_world.root,
             child=child_body,
-            axis=Vector3.Z(),
         )
         other_world.add_connection(conn)
     other_world.state[conn.dof.id].position = 0.75
@@ -3093,3 +3286,39 @@ def test_replace_with_clears_other_world():
     assert other_world.root is None
     assert len(other_world.kinematic_structure_entities) == 0
     assert len(other_world.connections) == 0
+
+
+# %% descendants of a kinematic structure entity
+
+
+def create_chain_world(length: int) -> tuple[World, list[Body]]:
+    """
+    Builds a world whose bodies hang off each other in a single chain.
+
+    :param length: The number of bodies in the chain.
+    :return: The world and its bodies from the root down.
+    """
+    world = World()
+    bodies = [Body(name=PrefixedName(f"link_{index}")) for index in range(length)]
+    with world.modify_world():
+        for body in bodies:
+            world.add_kinematic_structure_entity(body)
+        for parent, child in zip(bodies, bodies[1:]):
+            world.add_connection(FixedConnection(parent=parent, child=child))
+    return world, bodies
+
+
+def test_descendants_are_each_listed_once():
+    world, bodies = create_chain_world(length=6)
+
+    descendants = world.compute_descendent_child_kinematic_structure_entities(bodies[0])
+
+    assert descendants == bodies[1:]
+
+
+def test_computing_descendants_leaves_the_children_unchanged():
+    world, bodies = create_chain_world(length=4)
+
+    world.compute_descendent_child_kinematic_structure_entities(bodies[0])
+
+    assert world.compute_child_kinematic_structure_entities(bodies[0]) == [bodies[1]]

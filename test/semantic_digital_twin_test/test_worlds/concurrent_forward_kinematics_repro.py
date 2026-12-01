@@ -22,29 +22,19 @@ so this script is expected to run to completion without crashing.
 from __future__ import annotations
 
 import argparse
-import os
 import random
 import threading
 import time
 
 from semantic_digital_twin.adapters.urdf import URDFParser
 
-APARTMENT_URDF_PATH = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)),
-    "..",
-    "..",
-    "..",
-    "semantic_digital_twin",
-    "resources",
-    "urdf",
-    "apartment.urdf",
-)
+APARTMENT_URDF_PATH = "package://iai_apartment/urdf/apartment.urdf"
 
 
 def hammer_forward_kinematics_composition(
     thread_count: int, duration_seconds: float
 ) -> None:
-    world = URDFParser.from_file(file_path=APARTMENT_URDF_PATH).parse()
+    world = URDFParser.from_file(file_path=APARTMENT_URDF_PATH).create_world()
     bodies = world.kinematic_structure_entities
     root = world.root
     stop_time = time.monotonic() + duration_seconds
