@@ -694,6 +694,39 @@ class TestExpression:
             for j in range(expected.shape[1]):
                 assert jac[i, j].equivalent(other=expected[i, j])
 
+    def test_forward_jacobians_of_blocks_stack_to_the_jacobian_of_the_stack(self):
+        variables = sm.create_float_variables(["a", "b", "c", "d"])
+        a, b, c, d = variables
+        shared = sm.sin(a * b) * sm.cos(c) + d
+        rows = [shared * a, shared / (1 + b**2), sm.cos(shared) * c * d, a + d]
+        mode = sm.DifferentiationMode.FORWARD
+
+        stacked = sm.Vector(rows).jacobian(variables=variables, mode=mode)
+        blocks = sm.vstack(
+            [
+                sm.Vector(rows[:1]).jacobian(variables=variables, mode=mode),
+                sm.Vector(rows[1:3]).jacobian(variables=variables, mode=mode),
+                sm.Vector(rows[3:]).jacobian(variables=variables, mode=mode),
+            ]
+        )
+
+        point = np.random.default_rng(0).normal(size=len(variables))
+        parameters = VariableParameters.from_lists(variables)
+        assert np.array_equal(
+            blocks.compile(parameters=parameters)(point),
+            stacked.compile(parameters=parameters)(point),
+        )
+
+    def test_forward_jacobian_is_the_jacobian(self):
+        a = sm.FloatVariable(name="a")
+        b = sm.FloatVariable(name="b")
+        m = sm.Vector(data=[a + b, a**2, b**2])
+        jac = m.jacobian(variables=[a, b], mode=sm.DifferentiationMode.FORWARD)
+        expected = sm.Matrix([[1, 1], [2 * a, 0], [0, 2 * b]])
+        for i in range(expected.shape[0]):
+            for j in range(expected.shape[1]):
+                assert jac[i, j].equivalent(other=expected[i, j])
+
     def test_jacobian_dot(self):
         a, ad, b, bd = 1.0, 2.0, 3.0, 4.0
         kwargs = {
@@ -900,6 +933,18 @@ class TestSymbolicType:
 
 
 class TestCompiledFunction:
+    @pytest.mark.parametrize("sparse", [False, True])
+    def test_compiling_names_the_variables_that_are_no_parameter(self, sparse: bool):
+        a, b, c = sm.create_float_variables(["a", "b", "c"])
+        expression = sm.Vector([a * b, sm.sin(c) + a])
+
+        with pytest.raises(HasFreeVariablesError) as error:
+            expression.compile(
+                parameters=VariableParameters.from_lists([a]), sparse=sparse
+            )
+
+        assert set(error.value.variables) == {b, c}
+
     def test_empty_compiled_function(self):
         expected = np.array([1, 2, 3])
         e = sm.Vector(expected)
@@ -1770,9 +1815,7 @@ class TestMatrix:
         assert isinstance(m[:2, :2], sm.Matrix)
 
     @pytest.mark.parametrize("shape", [(1, 5), (3, 1), (2, 3)])
-    def test_a_constant_matrix_evaluates_as_its_compiled_function_does(
-        self, *, shape
-    ):
+    def test_a_constant_matrix_evaluates_as_its_compiled_function_does(self, *, shape):
         matrix = sm.Matrix(np.arange(shape[0] * shape[1], dtype=float).reshape(shape))
         compiled = matrix.compile(
             parameters=VariableParameters.from_lists([]), sparse=False
