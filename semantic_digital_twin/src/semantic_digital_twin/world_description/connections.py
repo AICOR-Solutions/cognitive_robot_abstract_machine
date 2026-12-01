@@ -193,10 +193,18 @@ class ActiveConnection1DOF(ActiveConnection, ABC):
 
     @position.setter
     def position(self, value: float) -> None:
-        self._world.state[self.raw_dof.id].position = (
-            value - self.offset
-        ) / self.multiplier
+        self._world.state[self.raw_dof.id].position = self.raw_dof_position(
+            position=value
+        )
         self._world.notify_state_change()
+
+    def raw_dof_position(self, *, position: float) -> float:
+        """
+        :param position: A position of this connection, with its multiplier and offset
+            applied.
+        :return: The position of :attr:`raw_dof` that puts this connection there.
+        """
+        return (position - self.offset) / self.multiplier
 
     @property
     def velocity(self) -> float:

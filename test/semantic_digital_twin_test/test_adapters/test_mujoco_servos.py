@@ -18,6 +18,7 @@ from semantic_digital_twin.adapters.multi_sim import (
     MujocoBuilder,
     MujocoSim,
 )
+from semantic_digital_twin.datastructures.joint_state import JointState
 from semantic_digital_twin.datastructures.prefixed_name import PrefixedName
 from krrood_spatial_math.spatial_types import (
     HomogeneousTransformationMatrix,
@@ -391,3 +392,85 @@ def test_a_blocked_servoed_joint_keeps_being_pushed_towards_its_set_point():
         simulation.stop_simulation()
 
     assert control == pytest.approx(set_point + further)
+
+
+# %% a mimic joint in the simulation
+
+
+def test_a_mimic_joint_starts_at_its_own_position_not_the_one_it_mimics(tmp_path):
+    """
+    The start keyframe puts a mimic joint where the world shows it, with its multiplier
+    applied: at the raw degree of freedom's position, the equality tying it to the joint
+    it mimics is violated at the start, and the physics springs both apart.
+    """
+    pendulum = _pendulum_world()
+    world = pendulum.world
+    with world.modify_world():
+        world.state[pendulum.hinge.raw_dof.id].position = 0.4
+    world.notify_state_change()
+    file_path = tmp_path / "scene.xml"
+
+    MujocoBuilder().build_world(world=world, file_path=str(file_path))
+
+    model = mujoco.MjModel.from_xml_path(str(file_path))
+    [home] = model.key_qpos
+    mirrored_joint = model.joint(pendulum.mirrored_hinge.name.name)
+    assert home[mirrored_joint.qposadr[0]] == pytest.approx(
+        pendulum.mirrored_hinge.position
+    )
+
+
+@pytest.mark.skipif(
+    not runs_in_continuous_integration(), reason="MuJoCo tests only run in CI"
+)
+def test_a_mimic_joint_the_world_moves_is_put_at_its_own_position():
+    """
+    A mimic joint without a servo is put where the world shows it, with its multiplier
+    applied, rather than at the position of the degree of freedom it shares.
+    """
+    pendulum = _pendulum_world()
+    world = pendulum.world
+
+    simulation = MujocoSim(world=world, headless=True)
+    simulation.start_stepped_simulation()
+    try:
+        world.state[pendulum.hinge.raw_dof.id].position = 0.3
+        world.notify_state_change()
+        mirrored = simulation.simulator.get_joint_value(
+            pendulum.mirrored_hinge.name.name
+        ).result
+    finally:
+        simulation.stop_simulation()
+
+    assert mirrored == pytest.approx(pendulum.mirrored_hinge.position)
+
+
+# %% a servo commanded before the physics starts
+
+
+@pytest.mark.skipif(
+    not runs_in_continuous_integration(), reason="MuJoCo tests only run in CI"
+)
+def test_a_joint_state_commanded_at_the_start_drives_its_servo_from_the_first_step():
+    """
+    A joint state commanded when the simulation starts hands its servos its targets
+    before the physics takes its first step, while the world still shows the joints
+    where they stand; the joints then move there through the physics.
+    """
+    pendulum = _servoed_pendulum_world()
+    world = pendulum.world
+    closed = JointState.from_mapping({pendulum.mirrored_hinge: -0.5})
+
+    simulation = MujocoSim(world=world, headless=True)
+    simulation.start_stepped_simulation(commanded_joint_states=[closed])
+    try:
+        control = simulation.simulator.get_actuator("hinge_servo").result.ctrl[0]
+        shown_at_the_start = pendulum.mirrored_hinge.position
+        simulation.step_simulation(timedelta(seconds=2))
+    finally:
+        simulation.stop_simulation()
+
+    # the mirrored hinge at -0.5 is the shared degree of freedom at 0.5
+    assert control == pytest.approx(0.5)
+    assert shown_at_the_start == 0.0
+    assert pendulum.mirrored_hinge.position == pytest.approx(-0.5, abs=0.02)

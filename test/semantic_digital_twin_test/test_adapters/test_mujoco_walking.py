@@ -24,13 +24,21 @@ from ...pytest_environment import runs_in_continuous_integration
 
 from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix
 from semantic_digital_twin.datastructures.prefixed_name import PrefixedName
+from krrood_spatial_math.spatial_types import Vector3
+from semantic_digital_twin.datastructures.joint_state import JointState
+from semantic_digital_twin.world_description.connection_properties import ServoGains
 from semantic_digital_twin.world_description.connections import (
     FixedConnection,
     OmniDrive,
+    ScrewAxisConnection,
+)
+from semantic_digital_twin.world_description.degree_of_freedom import (
+    DegreeOfFreedom,
+    DegreeOfFreedomLimits,
 )
 from semantic_digital_twin.world_description.geometry import Box, Scale
 from semantic_digital_twin.world_description.shape_collection import ShapeCollection
-from semantic_digital_twin.world_description.world_entity import Body
+from semantic_digital_twin.world_description.world_entity import Body, PositionServo
 from semantic_digital_twin.adapters.multi_sim import (
     FloatingBaseJoint,
     MujocoBuilder,
@@ -557,3 +565,84 @@ def test_a_released_base_is_let_go_only_once_lowered_back_onto_its_legs(
     )
 
     assert (welded_while_landing, bool(data.eq_active[weld])) == (True, False)
+
+
+# %% a joint state commanded while the base stands
+
+
+def _servoed_finger_beside_the_robot(drive: OmniDrive) -> ScrewAxisConnection:
+    """
+    :param drive: The drive of a robot walking on a leg.
+    :return: A servoed finger added to the world, away from the robot.
+    """
+    world = drive._world
+    with world.modify_world():
+        finger = Body(name=PrefixedName("finger"))
+        finger.collision = ShapeCollection(
+            [
+                Box(
+                    origin=HomogeneousTransformationMatrix.from_xyz_rpy(
+                        x=0.1, reference_frame=finger
+                    ),
+                    scale=Scale(0.2, 0.02, 0.02),
+                )
+            ],
+            reference_frame=finger,
+        )
+        degree_of_freedom = DegreeOfFreedom(
+            name=PrefixedName("finger_joint"),
+            limits=DegreeOfFreedomLimits.from_position_range_and_speed(
+                lower_position=-1.0, upper_position=1.0
+            ),
+        )
+        world.add_degree_of_freedom(degree_of_freedom)
+        finger_joint = ScrewAxisConnection(
+            screw_axis=ScrewAxisConnection.create_revolute_screw_axis(
+                axis=Vector3.Z(reference_frame=finger)
+            ),
+            name=PrefixedName("finger_joint"),
+            parent=world.root,
+            child=finger,
+            raw_dof=degree_of_freedom,
+            parent_T_connection_expression=HomogeneousTransformationMatrix.from_xyz_rpy(
+                y=2.0, reference_frame=world.root
+            ),
+        )
+        world.add_connection(finger_joint)
+        servo = PositionServo(
+            name=PrefixedName("finger_servo"),
+            gains=ServoGains(stiffness=50.0, damping=5.0, torque_limit=2.0),
+        )
+        servo.add_dof(degree_of_freedom)
+        world.add_actuator(servo)
+    return finger_joint
+
+
+@needs_mujoco_in_ci
+def test_a_joint_state_commanded_at_the_start_drives_its_servo_while_the_base_stands(
+    drive_on_a_leg,
+):
+    """
+    A robot that walks then stands takes physics steps until its base is held, before
+    anything can command it; a joint state commanded at the start, such as a gripper
+    closed on what it holds, drives its servos through those steps already.
+    """
+    finger_joint = _servoed_finger_beside_the_robot(drive_on_a_leg)
+    closed = JointState.from_mapping({finger_joint: 0.5})
+    simulation = MujocoSim(
+        world=drive_on_a_leg._world,
+        headless=True,
+        walking_mode=PhysicalBaseMode.WALK_THEN_FIX,
+    )
+
+    simulation.start_stepped_simulation(commanded_joint_states=[closed])
+    try:
+        held = _walking(simulation).held
+        finger_once_held = simulation.simulator.get_joint_value(
+            finger_joint.name.name
+        ).result
+    finally:
+        simulation.stop_simulation()
+
+    assert held
+    assert finger_once_held == pytest.approx(0.5, abs=0.05)

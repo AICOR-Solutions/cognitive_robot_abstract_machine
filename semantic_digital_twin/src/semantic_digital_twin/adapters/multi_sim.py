@@ -11,7 +11,7 @@ import hashlib
 import os
 import tempfile
 from pathlib import Path
-from typing_extensions import Generic, Any, ClassVar, Iterator, TypeVar
+from typing_extensions import Generic, Any, ClassVar, Iterator, Sequence, TypeVar
 
 import time
 from datetime import timedelta
@@ -48,6 +48,7 @@ from semantic_digital_twin.callbacks.callback import (
     ModelChangeCallback,
     StateChangeCallback,
 )
+from semantic_digital_twin.datastructures.joint_state import JointState
 from semantic_digital_twin.datastructures.prefixed_name import PrefixedName
 from semantic_digital_twin.datastructures.unique_entity_names import UniqueEntityNames
 from semantic_digital_twin.exceptions import (
@@ -2089,6 +2090,14 @@ class MujocoSingleJoint(MujocoConnectionJoints[ConnectionType]):
         return self.element_names.of(mimicked_connection)
 
     def home_joint_positions(self) -> list[float]:
+        """
+        A connection with one degree of freedom starts where the world shows it, with
+        its multiplier and offset applied: a mimic joint started at the position of the
+        degree of freedom it shares would violate the equality tying it to the joint it
+        mimics.
+        """
+        if isinstance(self.connection, ActiveConnection1DOF):
+            return [self.connection.position]
         return [
             self.world.state[degree_of_freedom.id].position
             for degree_of_freedom in self.connection.active_dofs
@@ -5449,17 +5458,27 @@ class MujocoSynchronizer(MultiSimSynchronizer):
             )
             self._sent_controls[actuator_name] = control
 
-    def command_actuators_from_world_state(self) -> None:
+    def command_actuators_from_world_state(
+        self, *, commanded_joint_states: Sequence[JointState] = ()
+    ) -> None:
         """
         Hand every actuator the control input the world currently commands it to.
 
         A freshly reset simulation leaves every control input at zero, which would
         send a position servo's joint rushing towards the origin the moment the
         physics starts. Every position servo's set point restarts at the position the
-        world holds for its joint.
+        world holds for its joint, or at its target in `commanded_joint_states`.
+
+        :param commanded_joint_states: Joint states whose servos are commanded to their
+            targets while the world still shows the joints where they stand.
         """
         self._sent_controls.clear()
         self._position_set_points.clear()
+        for joint_state in commanded_joint_states:
+            for connection, target_value in joint_state.items():
+                self._position_set_points[connection.raw_dof.id] = (
+                    connection.raw_dof_position(position=target_value)
+                )
         self._command_actuators()
 
     @property
@@ -5537,13 +5556,14 @@ class MujocoSynchronizer(MultiSimSynchronizer):
         self, connection: ActiveConnection1DOF, qpos_address: int
     ) -> None:
         """
-        Copy a single MuJoCo qpos slot into ``world.state`` for ``connection``.
+        Copy a single MuJoCo qpos slot, the connection's own position, into
+        ``world.state`` for ``connection``.
 
         :param connection: The 1DoF connection whose DoF is written.
         :param qpos_address: Index of the joint's single qpos slot.
         """
-        self._world.state[connection.raw_dof.id].position = float(
-            self.simulator._mj_data.qpos[qpos_address]
+        self._world.state[connection.raw_dof.id].position = connection.raw_dof_position(
+            position=float(self.simulator._mj_data.qpos[qpos_address])
         )
 
     def _sim_to_world(self) -> None:
@@ -5659,7 +5679,8 @@ class MujocoSynchronizer(MultiSimSynchronizer):
     ) -> None:
         """
         Push the 1DoF world state for ``connection`` into the MuJoCo qpos slot
-        at ``qpos_address``. No-op if the DoF value is unchanged.
+        at ``qpos_address``, as the connection's own position, with its multiplier and
+        offset applied. No-op if the DoF value is unchanged.
 
         :param connection: The 1DoF connection whose value is pushed.
         :param qpos_address: Index of the joint's single qpos slot.
@@ -5671,7 +5692,7 @@ class MujocoSynchronizer(MultiSimSynchronizer):
         idx = state_index[connection.raw_dof.id]
         if positions[idx] == previous_positions[idx]:
             return
-        self.simulator._mj_data.qpos[qpos_address] = positions[idx]
+        self.simulator._mj_data.qpos[qpos_address] = connection.position
 
     def _on_state_change(self) -> None:
         """
@@ -5895,7 +5916,9 @@ class MujocoSim(MultiSim):
         self.walking = []
         self.walking_mode = walking_mode
 
-    def start_stepped_simulation(self) -> None:
+    def start_stepped_simulation(
+        self, *, commanded_joint_states: Sequence[JointState] = ()
+    ) -> None:
         """
         Start the simulation without a physics thread: the physics advances only in
         :meth:`step_simulation`, so a controller can drive the world between steps, in
@@ -5905,12 +5928,16 @@ class MujocoSim(MultiSim):
         between them.
 
         Every servo is handed the position its joint currently holds in the world, so
-        nothing rushes towards zero the moment the physics starts. A robot that walks
-        stands in its walking controller's standing posture, see :class:`MujocoWalking`;
-        unless :attr:`walking_mode` walks it all the time, it is held where it stood
-        still once its controller balanced it there. A fixed one is held where it is
-        built, in the posture the world gives its legs.
+        nothing rushes towards zero the moment the physics starts, or its target in
+        `commanded_joint_states` before the physics takes its first step, such as a
+        gripper closed on what it holds. A robot that walks stands in its walking
+        controller's standing posture, see :class:`MujocoWalking`; unless
+        :attr:`walking_mode` walks it all the time, it is held where it stood still once
+        its controller balanced it there. A fixed one is held where it is built, in the
+        posture the world gives its legs.
 
+        :param commanded_joint_states: Joint states whose servos are commanded to their
+            targets from the start, while the world shows the joints where they stand.
         :raises SimulationAlreadyRunningError: If the simulation is already running.
         """
         if self.simulator.state == SimulatorState.RUNNING:
@@ -5927,19 +5954,32 @@ class MujocoSim(MultiSim):
                 walking.driven_actuator_names.values()
             )
             if self.walking_mode is PhysicalBaseMode.WALK_THEN_FIX:
-                self._stand_until_held(walking=walking)
-        self.synchronizer.command_actuators_from_world_state()
+                self._stand_until_held(
+                    walking=walking, commanded_joint_states=commanded_joint_states
+                )
+        self.synchronizer.command_actuators_from_world_state(
+            commanded_joint_states=commanded_joint_states
+        )
         if self.walking:
             self.synchronizer.read_simulation_into_world()
 
-    def _stand_until_held(self, *, walking: MujocoWalking) -> None:
+    def _stand_until_held(
+        self,
+        *,
+        walking: MujocoWalking,
+        commanded_joint_states: Sequence[JointState],
+    ) -> None:
         """
         Let a robot stand on its legs, balanced by its controller, until its base stood
         still and is held, see :meth:`MujocoWalking.hold_when_still`.
 
         :param walking: The robot.
+        :param commanded_joint_states: Joint states whose servos are commanded to their
+            targets meanwhile.
         """
-        self.synchronizer.command_actuators_from_world_state()
+        self.synchronizer.command_actuators_from_world_state(
+            commanded_joint_states=commanded_joint_states
+        )
         while not walking.hold_when_still():
             walking.control_when_due()
             self.simulator.step()
