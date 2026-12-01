@@ -31,7 +31,7 @@ from types import TracebackType
 from abc import ABC, abstractmethod
 from collections import Counter
 from dataclasses import field, dataclass
-from enum import IntEnum, StrEnum
+from enum import Enum, IntEnum, StrEnum
 from functools import partial, wraps
 from inspect import BoundArguments
 from uuid import UUID, uuid4
@@ -101,6 +101,57 @@ class CasadiLock:
         Lets the next thread into CasADi.
         """
         self._lock.release()
+
+
+class DifferentiationMode(Enum):
+    """
+    How a Jacobian is differentiated.
+    """
+
+    CHEAPEST = "cheapest"
+    """
+    Forward or reverse mode, whichever CasADi expects to be cheaper for the shape of
+    the Jacobian.
+    """
+
+    FORWARD = "forward"
+    """
+    Forward mode, in which every entry is the derivative of its own expression alone, so
+    Jacobians of blocks of expressions stack to the Jacobian of the stacked expressions,
+    bit for bit.
+    """
+
+    @property
+    def casadi_jacobian_options(self) -> dict[str, bool]:
+        """
+        :return: The options of :func:`casadi.jacobian` that differentiate in this mode.
+        """
+        if self == DifferentiationMode.FORWARD:
+            return {CasadiJacobianOption.ALLOW_REVERSE: False}
+        return {}
+
+
+class CasadiFunctionOption(StrEnum):
+    """
+    The options of :class:`casadi.Function` that are set.
+    """
+
+    ALLOW_FREE = "allow_free"
+    """
+    Whether the function may depend on symbols that are none of its inputs, which it
+    then reports instead of refusing to be created.
+    """
+
+
+class CasadiJacobianOption(StrEnum):
+    """
+    The options of :func:`casadi.jacobian` that are set.
+    """
+
+    ALLOW_REVERSE = "allow_reverse"
+    """
+    Whether the Jacobian may be differentiated in reverse mode.
+    """
 
 
 @dataclass(kw_only=True)
@@ -180,7 +231,10 @@ class _DenseLayout(_Layout):
             self.compiled.expression.casadi_sx
         )
         self.compiled._compiled_casadi_function = ca.Function(
-            "f", casadi_parameters, [self.compiled.expression.casadi_sx]
+            "f",
+            casadi_parameters,
+            [self.compiled.expression.casadi_sx],
+            {CasadiFunctionOption.ALLOW_FREE: True},
         )
         self.compiled._function_buffer, self.compiled._function_evaluator = (
             self.compiled._compiled_casadi_function.buffer()
@@ -207,7 +261,10 @@ class _SparseLayout(_Layout):
             self.compiled.expression.casadi_sx
         )
         self.compiled._compiled_casadi_function = ca.Function(
-            "f", casadi_parameters, [self.compiled.expression.casadi_sx]
+            "f",
+            casadi_parameters,
+            [self.compiled.expression.casadi_sx],
+            {CasadiFunctionOption.ALLOW_FREE: True},
         )
         self.compiled._function_buffer, self.compiled._function_evaluator = (
             self.compiled._compiled_casadi_function.buffer()
@@ -293,8 +350,15 @@ class CompiledFunction:
     lock-free to avoid adding synchronization cost to a real-time loop.
     """
 
-    def __post_init__(self):
-        # Normalize variable_parameters to VariableParameters
+    def __post_init__(self) -> None:
+        """
+        Compiles :attr:`expression`, with its free variables as the parameters if
+        :attr:`variable_parameters` is None.
+
+        :raises DuplicateVariablesError: If a variable is a parameter more than once.
+        :raises HasFreeVariablesError: If the expression depends on a variable that is
+            none of the parameters.
+        """
         if self.variable_parameters is None:
             free_vars = self.expression.free_variables()
             if len(free_vars) == 0:
@@ -305,33 +369,38 @@ class CompiledFunction:
                 )
             self.variable_parameters = vp
 
-        # Validate variables
-        self._validate_variables()
+        self._validate_no_duplicate_variables()
 
         if len(self.expression) == 0:
             self._setup_empty_result()
             return
 
         self._setup_compiled_function()
+        self._validate_no_free_variables()
         self._layout.setup_output()
         if len(self.variable_parameters.flatten()) == 0:
             self._setup_constant_result()
 
-    def _validate_variables(self):
+    def _validate_no_free_variables(self) -> None:
         """
-        Validates variables for both missing and duplicate issues.
+        :raises HasFreeVariablesError: If the expression depends on a variable that is
+            none of the parameters, which compiling the function revealed.
+        """
+        function = self._compiled_casadi_function
+        if function.has_free():
+            raise HasFreeVariablesError(
+                variables=[
+                    FloatVariable._registry[symbol.element_hash()]
+                    for symbol in function.free_sx()
+                ]
+            )
+
+    def _validate_no_duplicate_variables(self) -> None:
+        """
+        :raises DuplicateVariablesError: If a variable is a parameter more than once.
         """
         variables = list(self.variable_parameters.flatten())
         variables_set = set(variables)
-
-        # Check for missing variables
-        missing_variables = set(self.expression.free_variables()).difference(
-            variables_set
-        )
-        if missing_variables:
-            raise HasFreeVariablesError(variables=list(missing_variables))
-
-        # Check for duplicate variables
         if len(variables_set) != len(variables):
             variable_counts = Counter(variables)
             all_duplicates = [
@@ -800,21 +869,25 @@ class SymbolicMathType(ABC):
     def __abs__(self) -> Self:
         return self.from_casadi_sx(casadi_sx=ca.SX.unary(ca.OP_FABS, self.casadi_sx))
 
-    def jacobian(self, *, variables: Iterable[FloatVariable]) -> Matrix:
+    def jacobian(
+        self,
+        *,
+        variables: Iterable[FloatVariable],
+        mode: DifferentiationMode = DifferentiationMode.CHEAPEST,
+    ) -> Matrix:
         """
         Compute the Jacobian matrix of a vector of expressions with respect to a vector
-        of variables.
-
-        This function calculates the Jacobian matrix, which is a matrix of all first-
-        order partial derivatives of a vector of functions with respect to a vector of
-        variables.
+        of variables: all first-order partial derivatives of the expressions.
 
         :param variables: The variables with respect to which the partial derivatives
             are taken.
+        :param mode: How the Jacobian is differentiated.
         :return: The Jacobian matrix as an SymbolicMathType.
         """
         return Matrix.from_casadi_sx(
-            casadi_sx=ca.jacobian(self.casadi_sx, to_sx(variables))
+            casadi_sx=ca.jacobian(
+                self.casadi_sx, to_sx(variables), mode.casadi_jacobian_options
+            )
         )
 
     def jacobian_dot(

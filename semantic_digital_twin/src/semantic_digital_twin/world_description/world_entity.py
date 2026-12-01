@@ -1,3 +1,8 @@
+"""
+The entities a world is made of: kinematic structure entities such as bodies and
+regions, the connections between them, semantic annotations and actuators.
+"""
+
 from __future__ import annotations
 
 import hashlib
@@ -1125,10 +1130,33 @@ class Connection(WorldEntityWithSimulatorProperties, ABC):
 
     @property
     def origin_expression(self) -> HomogeneousTransformationMatrix:
+        """
+        :return: The pose of the child relative to the parent, as an expression of the
+            degrees of freedom of this connection.
+        """
+        parent_T_connection, kinematics, connection_T_child = (
+            self.origin_expression_factors
+        )
+        return parent_T_connection @ kinematics @ connection_T_child
+
+    @property
+    def origin_expression_factors(
+        self,
+    ) -> tuple[
+        HomogeneousTransformationMatrix,
+        HomogeneousTransformationMatrix,
+        HomogeneousTransformationMatrix,
+    ]:
+        """
+        :return: The transforms :attr:`origin_expression` is the product of, in order:
+            the constant pose of the connection, its variable kinematics and the
+            constant pose of the child. A connection whose origin changes replaces one
+            of them.
+        """
         return (
-            self.parent_T_connection_expression
-            @ self._kinematics
-            @ self.connection_T_child_expression
+            self.parent_T_connection_expression,
+            self._kinematics,
+            self.connection_T_child_expression,
         )
 
     @property

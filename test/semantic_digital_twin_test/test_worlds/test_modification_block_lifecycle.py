@@ -119,6 +119,31 @@ def test_updating_connection_origin_moves_child(mini_world: World):
     )
 
 
+def test_updating_connection_origin_replaces_its_first_factor(mini_world: World):
+    connection = mini_world.connections[0]
+    _, kinematics, connection_T_child = connection.origin_expression_factors
+
+    with mini_world.modify_world():
+        connection.update_parent_T_connection(
+            parent_T_connection=HomogeneousTransformationMatrix.from_xyz_rpy(x=1.0)
+        )
+
+    parent_T_connection, *unchanged = connection.origin_expression_factors
+    assert parent_T_connection is connection.parent_T_connection_expression
+    assert unchanged[0] is kinematics and unchanged[1] is connection_T_child
+
+
+def test_origin_expression_is_the_product_of_its_factors(mini_world: World):
+    connection = mini_world.connections[0]
+    parent_T_connection, kinematics, connection_T_child = (
+        connection.origin_expression_factors
+    )
+
+    product = parent_T_connection @ kinematics @ connection_T_child
+
+    assert connection.origin_expression.equivalent(other=product)
+
+
 def test_rollback_of_connection_origin_update_restores_it(mini_world: World):
     connection = mini_world.connections[0]
     origin_before = connection.parent_T_connection_expression.to_np()

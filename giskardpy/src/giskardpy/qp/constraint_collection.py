@@ -25,6 +25,7 @@ from giskardpy.qp.constraint import (
     GiskardInequalityConstraint,
     LargeNumber,
 )
+from giskardpy.qp.expression_templates import ExpressionTemplateInstance
 from giskardpy.qp.enforcement_strategy import (
     AccelerationStrategy,
     EnforcementStrategy,
@@ -130,9 +131,10 @@ class ConstraintCollection:
         """
         The names of all free variables appearing in any constraint expression.
         """
-        return {
-            v.name for c in self._constraints for v in c.expression.free_variables()
-        }
+        if not self._constraints:
+            return set()
+        expressions = sm.Vector([c.expression for c in self._constraints])
+        return {variable.name for variable in expressions.free_variables()}
 
     def link_to_motion_statechart_node(self, *, node: MotionStatechartNode) -> None:
         """
@@ -217,7 +219,7 @@ class ConstraintCollection:
         lower_error: sm.ScalarData,
         upper_error: sm.ScalarData,
         quadratic_weight: sm.ScalarData,
-        task_expression: sm.SymbolicScalar,
+        task_expression: sm.SymbolicScalar | ExpressionTemplateInstance,
         name: str | None = None,
         linear_weight: sm.ScalarData = 0,
         lower_slack_limit: sm.ScalarData = -LargeNumber,
@@ -238,7 +240,8 @@ class ConstraintCollection:
         :param lower_error: lower bound for the error of expression
         :param upper_error: upper bound for the error of expression
         :param quadratic_weight:
-        :param task_expression: defines the task function
+        :param task_expression: defines the task function; the expression of a template
+            instance keeps the Jacobian of the template across controller set-ups
         :param name: give this constraint a name, required if you add more than one in
             the same goal
         :param lower_slack_limit: how much the lower error can be violated, don't use
@@ -246,6 +249,10 @@ class ConstraintCollection:
         :param upper_slack_limit: how much the upper error can be violated, don't use
             unless you know what you are doing
         """
+        expression_template_instance = None
+        if isinstance(task_expression, ExpressionTemplateInstance):
+            expression_template_instance = task_expression
+            task_expression = expression_template_instance.expression
         if task_expression.shape != (1, 1):
             raise InvalidConstraintExpressionShapeError(
                 actual_shape=list(task_expression.shape)
@@ -268,6 +275,7 @@ class ConstraintCollection:
             enforcement_strategy=IntegralStrategy,
             lower_bound=lower_error,
             upper_bound=upper_error,
+            expression_template_instance=expression_template_instance,
         )
         self.add_constraint(constraint=constraint)
 
