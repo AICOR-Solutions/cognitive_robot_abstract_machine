@@ -495,7 +495,9 @@ class HasGraspApproach(
             stay above the support, so they do not end up in it as their allowance ends.
         :return: How far, in metres, the fingertips of `end_effector` would reach below
             `clearance_above_the_support` above the underside of the object standing on
-            a support there, where they
+            a flat support there, see
+            :meth:`~semantic_digital_twin.semantic_annotations.mixins.IsGraspable.find_flat_supporting_bodies`,
+            where they
             :attr:`~semantic_digital_twin.robots.robot_part_mixins.HasFingers.fingertips_may_touch_the_support`
             and so stop on the support; zero otherwise.
         """
@@ -512,7 +514,7 @@ class HasGraspApproach(
             world.transform(reference_T_grasp, world.root).homogeneous_matrix
             @ grasp_candidate.grasp_pose.homogeneous_matrix.inverse()
         ).pose
-        if not graspable.find_supporting_bodies(root_pose=world_T_object):
+        if not graspable.find_flat_supporting_bodies(root_pose=world_T_object):
             return 0.0
         world_T_tool = world.transform(
             end_effector.tool_frame_goal_for_grasp(reference_T_grasp), world.root
@@ -718,8 +720,9 @@ class MovesToolCenterPoint(
         :param end_effector: The gripper the action moves.
         :param touched_object: The object the action acts on.
         :param root_pose: Where the root of `touched_object` stands on its support.
-        :return: A new node letting the fingertips of `end_effector` touch what
-            `touched_object` rests on while it runs, where the gripper may touch only
+        :return: A new node letting the fingertips of `end_effector` touch the flat
+            bodies `touched_object` rests on while it runs, see
+            :class:`~semantic_digital_twin.collision_checking.collision_rules.AllowCollisionBetweenFingertipsAndSupport`, where the gripper may touch only
             its object and its fingertips
             :attr:`~semantic_digital_twin.robots.robot_part_mixins.HasFingers.fingertips_may_touch_the_support`;
             none otherwise.

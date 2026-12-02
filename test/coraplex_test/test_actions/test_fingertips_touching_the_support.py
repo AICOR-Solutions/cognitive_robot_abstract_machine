@@ -41,7 +41,10 @@ from semantic_digital_twin.specifications.connections import (
 from semantic_digital_twin.specifications.kinematic_structure_entities import (
     BodySpecification,
 )
-from semantic_digital_twin.world_description.geometry import Scale
+from semantic_digital_twin.datastructures.prefixed_name import PrefixedName
+from semantic_digital_twin.world_description.connections import FixedConnection
+from semantic_digital_twin.world_description.geometry import Box, Scale
+from semantic_digital_twin.world_description.shape_collection import ShapeCollection
 from semantic_digital_twin.world_description.world_entity import Body
 
 from ...plan_running import robot_extensions, run_plan
@@ -324,3 +327,50 @@ def test_the_fingertips_never_touch_a_body_beside_the_nut(
     )
 
     assert checks.ticks_block_unchecked == []
+
+
+def test_a_franka_hand_s_fingertips_stay_clear_of_a_tote_the_nut_goes_into(
+    nut_on_a_table: NutOnATable,
+):
+    """
+    A tote's floor, walls and rail are shapes of one body, so the fingertips get no
+    allowance for it: setting the nut down on its floor keeps them clear of the walls.
+    """
+    scene = nut_on_a_table
+    world = scene.robot._world
+    floor_and_walls = [
+        Box(
+            scale=Scale(*size),
+            origin=HomogeneousTransformationMatrix.from_xyz_rpy(*centre),
+        )
+        for size, centre in [
+            ((0.17, 0.25, 0.017), (0, 0, 0.0085)),
+            ((0.018, 0.3, 0.13), (-0.09, 0, 0.065)),
+            ((0.018, 0.3, 0.13), (0.09, 0, 0.065)),
+        ]
+    ]
+    tote = Body(
+        name=PrefixedName("tote"),
+        collision=ShapeCollection(floor_and_walls),
+        visual=ShapeCollection(floor_and_walls),
+    )
+    with world.modify_world():
+        world.add_connection(
+            FixedConnection(
+                parent=world.root,
+                child=tote,
+                parent_T_connection_expression=HomogeneousTransformationMatrix.from_xyz_rpy(
+                    0.82, -0.15, TABLE_HEIGHT, reference_frame=world.root
+                ),
+            )
+        )
+    [arm] = world.get_semantic_annotations_by_type(FrankaMobileFR3DuoLeftArm)
+    rule = AllowCollisionBetweenFingertipsAndSupport(
+        hand=arm.end_effector,
+        supported_object=scene.nut,
+        root_pose=Pose.from_xyz_rpy(z=0.017, reference_frame=tote),
+    )
+
+    rule.update(world)
+
+    assert rule.allowed_collision_pairs == set()

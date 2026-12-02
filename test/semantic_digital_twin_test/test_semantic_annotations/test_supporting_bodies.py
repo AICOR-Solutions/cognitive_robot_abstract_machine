@@ -211,3 +211,27 @@ def test_the_box_around_a_part_stays_where_the_part_stands_however_often_it_is_r
 
     assert second == pytest.approx(first)
     assert first[0] == pytest.approx([0.9 - 0.0075, -0.1 - 0.0075, scene.table_height])
+
+
+# %% flat supports
+
+
+def test_a_part_on_a_table_rests_on_a_flat_body(part_on_a_table: PartOnATable):
+    scene = part_on_a_table
+
+    supports = scene.part.find_flat_supporting_bodies(
+        root_pose=Pose(reference_frame=scene.part.root)
+    )
+
+    assert supports == [scene.table]
+
+
+def test_a_tote_whose_walls_rise_above_its_floor_is_no_flat_support(
+    part_on_a_table: PartOnATable,
+):
+    scene = part_on_a_table
+    on_the_floor = Pose.from_xyz_rpy(
+        z=scene.tote_floor_thickness, reference_frame=scene.tote
+    )
+
+    assert scene.part.find_flat_supporting_bodies(root_pose=on_the_floor) == []

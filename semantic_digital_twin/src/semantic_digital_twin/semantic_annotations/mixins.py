@@ -555,6 +555,31 @@ class IsGraspable(HasRootBody, Mixin):
             )
         ]
 
+    def find_flat_supporting_bodies(
+        self, *, root_pose: Pose, contact_tolerance: float = 0.005
+    ) -> list[Body]:
+        """
+        :param root_pose: See :meth:`find_supporting_bodies`.
+        :param contact_tolerance: See :meth:`find_supporting_bodies`.
+        :return: The bodies of :meth:`find_supporting_bodies` that rise nowhere above
+            the object's underside, such as a table, while a container, whose walls
+            rise above its floor, is left out.
+        """
+        lowest, _ = self.collision_bounds(root_pose=root_pose)
+        world = self._world
+        return [
+            body
+            for body in self.find_supporting_bodies(
+                root_pose=root_pose, contact_tolerance=contact_tolerance
+            )
+            if all(
+                box.max_z <= lowest[2] + contact_tolerance
+                for box in body.collision.as_bounding_box_collection_in_frame(
+                    world.root
+                )
+            )
+        ]
+
     def grasp_axis(self) -> LineSegment3:
         """
         :return: The axis an elongated object is grasped around, in the root body's

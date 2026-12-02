@@ -341,9 +341,9 @@ class AllowCollisionForEndEffector(AllowCollisionRule):
 @dataclass
 class AllowCollisionBetweenFingertipsAndSupport(AllowCollisionRule):
     """
-    Allows collisions between the fingertips of a hand and the bodies an object rests on
+    Allows collisions between the fingertips of a hand and the flat bodies an object rests on
     when standing at a pose, see
-    :meth:`~semantic_digital_twin.semantic_annotations.mixins.IsGraspable.find_supporting_bodies`;
+    :meth:`~semantic_digital_twin.semantic_annotations.mixins.IsGraspable.find_flat_supporting_bodies`;
     every other body stays checked against the fingertips.
     """
 
@@ -364,7 +364,7 @@ class AllowCollisionBetweenFingertipsAndSupport(AllowCollisionRule):
     """
 
     def _update(self, world: World):
-        supports = self.supported_object.find_supporting_bodies(
+        supports = self.supported_object.find_flat_supporting_bodies(
             root_pose=self.root_pose
         )
         self.allowed_collision_pairs = {
