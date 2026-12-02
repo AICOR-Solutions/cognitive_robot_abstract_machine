@@ -7,6 +7,7 @@ nothing else; every other motion keeps them clear of the table.
 
 from __future__ import annotations
 
+import inspect
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -252,6 +253,13 @@ def test_a_franka_hand_comes_down_onto_a_nut_until_its_fingertips_reach_the_tabl
     [arm] = world.get_semantic_annotations_by_type(FrankaMobileFR3DuoLeftArm)
     grasp = scene.grasp_from_above()
     pick_up = PickUpAction(grasp_candidate=grasp, arm=arm)
+    [clearance] = [
+        parameter.default
+        for parameter in inspect.signature(
+            PickUpAction.fingertip_overreach
+        ).parameters.values()
+        if parameter.name == "clearance_above_the_support"
+    ]
 
     poses = pick_up.grasp_pose_sequence(
         reference_T_grasp=grasp.grasp_pose,
@@ -261,7 +269,7 @@ def test_a_franka_hand_comes_down_onto_a_nut_until_its_fingertips_reach_the_tabl
 
     assert arm.end_effector.lowest_fingertip_height(
         world_T_tool=world.transform(poses.grasp, world.root)
-    ) == pytest.approx(TABLE_HEIGHT, abs=1e-6)
+    ) == pytest.approx(TABLE_HEIGHT + clearance, abs=1e-6)
 
 
 def test_a_franka_hand_picks_a_nut_off_a_table_and_sets_it_down_again(

@@ -484,14 +484,18 @@ class HasGraspApproach(
         reference_T_grasp: Pose,
         end_effector: EndEffector,
         grasp_candidate: GraspCandidate | None,
+        clearance_above_the_support: float = 0.001,
     ) -> float:
         """
         :param reference_T_grasp: The grasp frame to reach.
         :param end_effector: The end effector that is to reach it.
         :param grasp_candidate: The grasp, whose object the grasp frame holds where
             it is or where it is to be put.
+        :param clearance_above_the_support: How far, in metres, the fingertips are to
+            stay above the support, so they do not end up in it as their allowance ends.
         :return: How far, in metres, the fingertips of `end_effector` would reach below
-            the underside of the object standing on a support there, where they
+            `clearance_above_the_support` above the underside of the object standing on
+            a support there, where they
             :attr:`~semantic_digital_twin.robots.robot_part_mixins.HasFingers.fingertips_may_touch_the_support`
             and so stop on the support; zero otherwise.
         """
@@ -517,6 +521,7 @@ class HasGraspApproach(
         return max(
             0.0,
             float(lowest[2])
+            + clearance_above_the_support
             - end_effector.lowest_fingertip_height(world_T_tool=world_T_tool),
         )
 
