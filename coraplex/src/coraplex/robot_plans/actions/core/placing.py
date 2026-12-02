@@ -120,6 +120,13 @@ class PlaceAction(
             ),
             *self.reattach(branch_root=self.graspable.root, new_parent=self.world.root),
         ]
+        setting_down = self.create_steps_letting_the_fingertips_touch_the_support(
+            steps=setting_down,
+            end_effector=self.arm.end_effector,
+            touched_object=self.graspable,
+            root_pose=self.goal_pose,
+            name="Release the object onto its support",
+        )
         # A release runs the grasp backwards: down from above the target, then out
         # along the way the grasp was approached.
         return [

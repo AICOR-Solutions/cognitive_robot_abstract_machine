@@ -35,6 +35,9 @@ if TYPE_CHECKING:
         EndEffector,
         RobotKinematicChain,
     )
+    from semantic_digital_twin.robots.robot_part_mixins import HasFingers
+    from semantic_digital_twin.semantic_annotations.mixins import IsGraspable
+    from krrood_spatial_math.spatial_types import Pose
     from semantic_digital_twin.world_description.world_entity import (
         Body,
         KinematicStructureEntity,
@@ -333,6 +336,42 @@ class AllowCollisionForEndEffector(AllowCollisionRule):
 
     def _update(self, world: World):
         self.allowed_collision_bodies = set(self.end_effector.bodies_with_collision)
+
+
+@dataclass
+class AllowCollisionBetweenFingertipsAndSupport(AllowCollisionRule):
+    """
+    Allows collisions between the fingertips of a hand and the flat bodies an object rests on
+    when standing at a pose, see
+    :meth:`~semantic_digital_twin.semantic_annotations.mixins.IsGraspable.find_flat_supporting_bodies`;
+    every other body stays checked against the fingertips.
+    """
+
+    hand: HasFingers = field(kw_only=True)
+    """
+    The hand whose fingertips may touch the support.
+    """
+
+    supported_object: IsGraspable = field(kw_only=True)
+    """
+    The object resting on the support.
+    """
+
+    root_pose: Pose = field(kw_only=True)
+    """
+    Where the object's root stands on the support: where it is, or where it is to be
+    set down.
+    """
+
+    def _update(self, world: World):
+        supports = self.supported_object.find_flat_supporting_bodies(
+            root_pose=self.root_pose
+        )
+        self.allowed_collision_pairs = {
+            CollisionCheck.create_and_validate(body_a=fingertip, body_b=support)
+            for fingertip in self.hand.fingertips_with_collision
+            for support in supports
+        }
 
 
 @dataclass

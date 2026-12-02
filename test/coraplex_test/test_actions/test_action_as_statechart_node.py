@@ -1,6 +1,6 @@
 """
-Tests of actions as nodes of a statechart: how they expand into steps and goals and
-how they end.
+Tests of actions as nodes of a statechart: how they expand into steps and goals and how
+they end.
 """
 
 from __future__ import annotations
@@ -62,6 +62,7 @@ from semantic_digital_twin.adapters.world_entity_kwargs_tracker import (
 )
 from semantic_digital_twin.collision_checking.collision_matrix import CollisionRule
 from semantic_digital_twin.collision_checking.collision_rules import (
+    AllowCollisionBetweenFingertipsAndSupport,
     AllowCollisionBetweenGroups,
     AllowCollisionForEndEffector,
 )
@@ -176,8 +177,8 @@ def _run_until(statechart: Statechart, end: EndStatechart) -> None:
 
 def test_a_sequential_action_is_the_sequence_of_its_steps(simple_pr2_context) -> None:
     """
-    The steps of an action are its own children, without a sequence between them and
-    the action.
+    The steps of an action are its own children, without a sequence between them and the
+    action.
     """
     _, _, extensions = simple_pr2_context
     steps = [_succeeding("first"), _succeeding("second")]
@@ -271,8 +272,8 @@ def test_an_action_whose_body_its_owner_decides_waits_while_the_body_is_away(
     simple_pr2_context,
 ) -> None:
     """
-    A task that has not arrived yet observes False, which is not a failure of the
-    action running it.
+    A task that has not arrived yet observes False, which is not a failure of the action
+    running it.
     """
     _, _, extensions = simple_pr2_context
     task = NodeObservingAFixedValue(
@@ -294,8 +295,8 @@ def test_a_parallel_action_ends_itself_once_all_its_steps_are_at_their_goals(
     simple_pr2_context,
 ) -> None:
     """
-    A parallel on its own leaves ending it to its owner; as an action it ends itself,
-    so it can be a step of another one.
+    A parallel on its own leaves ending it to its owner; as an action it ends itself, so
+    it can be a step of another one.
     """
     _, _, extensions = simple_pr2_context
     steps = [
@@ -539,8 +540,7 @@ def test_the_name_of_an_action_is_not_a_parameter() -> None:
 @dataclass(eq=False, repr=False, kw_only=True)
 class ActionLettingAGripperTouch(ActionRunningHandedInSteps):
     """
-    An action running the steps handed to it while a gripper may touch its
-    surroundings.
+    An action running the steps handed to it while a gripper may touch its surroundings.
     """
 
     end_effector: EndEffector
@@ -636,7 +636,8 @@ def test_an_aborted_run_takes_the_collision_allowances_of_a_running_action_out(
     simple_pr2_context,
 ) -> None:
     """
-    A run that raises while an action runs ends it neither by ending nor by resetting it.
+    A run that raises while an action runs ends it neither by ending nor by resetting
+    it.
     """
     _, robot, extensions = simple_pr2_context
     end_effector = robot.left_arm.end_effector
@@ -736,7 +737,8 @@ def test_a_place_lets_the_gripper_holding_its_object_touch(
     pr2_apartment_context,
 ) -> None:
     """
-    The allowance covers the gripper of the arm the place is given, and the place declares it rather than running a node of its own for it.
+    The allowance covers the gripper of the arm the place is given, and the place
+    declares it rather than running a node of its own for it.
     """
     world, robot, extensions = pr2_apartment_context
     milk = world.get_semantic_annotations_by_type(Milk)[0]
@@ -804,6 +806,39 @@ def test_a_place_letting_only_its_object_touch_lets_the_object_touch_while_set_d
     [setting_down] = nodes_of_type(place, UpdateTemporaryCollisionRules)
     [allowance] = setting_down.temporary_rules
     assert set(allowance.body_group_a) == set(milk.bodies_with_collision)
+
+
+def test_a_gripper_whose_fingertips_keep_clear_of_the_support_gets_no_allowance_for_them(
+    pr2_apartment_context,
+) -> None:
+    """
+    Only a hand whose fingertips may touch the support gets an allowance for them; the
+    PR2's grippers keep their clearance through a pick and a place.
+    """
+    world, robot, extensions = pr2_apartment_context
+    milk = world.get_semantic_annotations_by_type(Milk)[0]
+    pick_up = PickUpAction(
+        grasp_candidate=milk.grasp_candidates()[0], arm=robot.left_arm
+    )
+    place = PlaceAction(
+        arm=robot.left_arm,
+        graspable=milk,
+        goal_pose=Pose.from_xyz_rpy(0.8, -1.9, 0.7, reference_frame=world.root),
+    )
+    executor = simulated_executor(
+        extensions, plan_adaptations=[LetOnlyTheObjectTouchTheGripper()]
+    )
+
+    statechart_of(executor, Sequence(nodes=[pick_up, place]))
+
+    assert not robot.left_arm.end_effector.fingertips_may_touch_the_support
+    assert [
+        rule
+        for plan in (pick_up, place)
+        for node in nodes_of_type(plan, UpdateTemporaryCollisionRules)
+        for rule in node.temporary_rules
+        if isinstance(rule, AllowCollisionBetweenFingertipsAndSupport)
+    ] == []
 
 
 def test_opening_lets_the_gripper_on_the_handle_touch(pr2_apartment_context) -> None:
@@ -903,7 +938,8 @@ def test_a_place_reattaches_and_retracts_as_its_own_steps(
     pr2_apartment_context,
 ) -> None:
     """
-    Putting the object back under the world and retracting are the last two steps directly below the place, not a sequence nested inside it.
+    Putting the object back under the world and retracting are the last two steps
+    directly below the place, not a sequence nested inside it.
     """
     world, robot, extensions = pr2_apartment_context
     milk = world.get_semantic_annotations_by_type(Milk)[0]
