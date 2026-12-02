@@ -504,6 +504,57 @@ class IsGraspable(HasRootBody, Mixin):
             raise NoGraspGeometry(self)
         return trimesh.util.concatenate(surfaces)
 
+    def collision_bounds(self, *, root_pose: Pose) -> np.ndarray:
+        """
+        :param root_pose: Where the object's root stands: where it is, or where it is to
+            be set down.
+        :return: The lowest and the highest corner of the box around the collision of
+            every body of the object standing at `root_pose`, in the world frame.
+        """
+        world = self._world
+        world_T_root = world.transform(root_pose, world.root).to_np()
+        meshes = []
+        for body in self._distinct_bodies():
+            if not body.has_collision():
+                continue
+            mesh = body.collision.combined_mesh.copy()
+            mesh.apply_transform(
+                world_T_root @ world.compute_forward_kinematics_np(self.root, body)
+            )
+            meshes.append(mesh)
+        return trimesh.util.concatenate(meshes).bounds
+
+    def find_supporting_bodies(
+        self, *, root_pose: Pose, contact_tolerance: float = 0.005
+    ) -> list[Body]:
+        """
+        :param root_pose: Where the object's root stands: where it is, or where it is to
+            be set down.
+        :param contact_tolerance: How far apart, in metres, the object's underside and a
+            surface may be and still touch.
+        :return: The bodies of no robot that the object, standing at `root_pose`, rests
+            on: those with a collision shape reaching up to its underside under its
+            footprint, such as a table's top or a container's floor.
+        """
+        world = self._world
+        lowest, highest = self.collision_bounds(root_pose=root_pose)
+        own_or_robot_bodies = {*self.bodies, *world.robot_bodies_with_collision}
+        return [
+            body
+            for body in world.bodies_with_collision
+            if body not in own_or_robot_bodies
+            and any(
+                box.min_x < highest[0]
+                and box.max_x > lowest[0]
+                and box.min_y < highest[1]
+                and box.max_y > lowest[1]
+                and abs(box.max_z - lowest[2]) <= contact_tolerance
+                for box in body.collision.as_bounding_box_collection_in_frame(
+                    world.root
+                )
+            )
+        ]
+
     def grasp_axis(self) -> LineSegment3:
         """
         :return: The axis an elongated object is grasped around, in the root body's

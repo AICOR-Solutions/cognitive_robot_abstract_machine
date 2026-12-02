@@ -123,12 +123,21 @@ class ReachAction(
                     )
                 )
             )
-        children.append(
-            self.tool_center_point_goal(
-                target=poses.grasp,
-                arm=self.arm,
-                cruise_linear_velocity=self.final_approach_cruise_linear_velocity,
-                near_the_object=True,
+        graspable = self.grasp_candidate.graspable
+        children.extend(
+            self.create_steps_letting_the_fingertips_touch_the_support(
+                steps=[
+                    self.tool_center_point_goal(
+                        target=poses.grasp,
+                        arm=self.arm,
+                        cruise_linear_velocity=self.final_approach_cruise_linear_velocity,
+                        near_the_object=True,
+                    )
+                ],
+                end_effector=self.arm.end_effector,
+                touched_object=graspable,
+                root_pose=Pose(reference_frame=graspable.root),
+                name="Come down onto the object",
             )
         )
         return children
@@ -289,8 +298,11 @@ class GraspingAction(
         :param closing_goal: A new node closing the gripper on the object.
         :return: A new step running `closing_goal` while the gripper is kept at the
             grasp, whatever else moves the robot meanwhile, until the fingers closed and
-            the gripper settled at the grasp, see :data:`SETTLED_POSITION_THRESHOLD`.
+            the gripper settled at the grasp, see :data:`SETTLED_POSITION_THRESHOLD`;
+            the fingertips may touch what the object rests on meanwhile, see
+            :meth:`create_fingertip_support_allowances`.
         """
+        graspable = self.grasp_candidate.graspable
         return Parallel(
             nodes=[
                 closing_goal,
@@ -303,6 +315,11 @@ class GraspingAction(
                     arm=self.arm,
                     position_threshold=SETTLED_POSITION_THRESHOLD,
                     orientation_threshold=SETTLED_ORIENTATION_THRESHOLD,
+                ),
+                *self.create_fingertip_support_allowances(
+                    end_effector=self.arm.end_effector,
+                    touched_object=graspable,
+                    root_pose=Pose(reference_frame=graspable.root),
                 ),
             ]
         )

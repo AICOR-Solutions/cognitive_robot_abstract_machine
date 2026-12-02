@@ -40,6 +40,7 @@ from semantic_digital_twin.datastructures.robots.gripper_configuration import (
 )
 from semantic_digital_twin.collision_checking.collision_matrix import CollisionRule
 from semantic_digital_twin.collision_checking.collision_rules import (
+    AllowCollisionBetweenFingertipsAndSupport,
     AllowCollisionBetweenGroups,
     AllowCollisionForEndEffector,
 )
@@ -50,6 +51,7 @@ from semantic_digital_twin.robots.robot_parts import (
     Camera,
     EndEffector,
 )
+from semantic_digital_twin.robots.robot_part_mixins import HasFingers
 from semantic_digital_twin.semantic_annotations.mixins import IsGraspable
 from semantic_digital_twin.semantic_annotations.semantic_annotations import Tool
 from krrood_spatial_math.spatial_types import (
@@ -444,8 +446,25 @@ class HasGraspApproach(
         :param end_effector: The end effector that is to reach it.
         :param grasp_candidate: The grasp whose object the pre-grasp pose has to stay
             outside of; ``None`` keeps only :attr:`approach_clearance`.
-        :return: The tool frame goals around the grasp.
+        :return: The tool frame goals around the grasp, raised where
+            :meth:`fingertip_overreach` is positive.
         """
+        overreach = self.fingertip_overreach(
+            reference_T_grasp=reference_T_grasp,
+            end_effector=end_effector,
+            grasp_candidate=grasp_candidate,
+        )
+        if overreach > 0:
+            world = end_effector._world
+            reference_T_grasp = world.transform(
+                (
+                    HomogeneousTransformationMatrix.from_xyz_rpy(
+                        z=overreach, reference_frame=world.root
+                    )
+                    @ world.transform(reference_T_grasp, world.root).homogeneous_matrix
+                ).pose,
+                reference_T_grasp.reference_frame,
+            )
         tool_goal = end_effector.tool_frame_goal_for_grasp(reference_T_grasp)
         return GraspPoseSequence(
             pre_grasp=self.pre_grasp_pose(
@@ -457,6 +476,48 @@ class HasGraspApproach(
             retreat=self._retreat_pose(
                 reference_T_grasp=reference_T_grasp, tool_goal=tool_goal
             ),
+        )
+
+    @staticmethod
+    def fingertip_overreach(
+        *,
+        reference_T_grasp: Pose,
+        end_effector: EndEffector,
+        grasp_candidate: GraspCandidate | None,
+    ) -> float:
+        """
+        :param reference_T_grasp: The grasp frame to reach.
+        :param end_effector: The end effector that is to reach it.
+        :param grasp_candidate: The grasp, whose object the grasp frame holds where
+            it is or where it is to be put.
+        :return: How far, in metres, the fingertips of `end_effector` would reach below
+            the underside of the object standing on a support there, where they
+            :attr:`~semantic_digital_twin.robots.robot_part_mixins.HasFingers.fingertips_may_touch_the_support`
+            and so stop on the support; zero otherwise.
+        """
+        if not (
+            grasp_candidate is not None
+            and grasp_candidate.graspable.root.has_collision()
+            and isinstance(end_effector, HasFingers)
+            and end_effector.fingertips_may_touch_the_support
+        ):
+            return 0.0
+        world = end_effector._world
+        graspable = grasp_candidate.graspable
+        world_T_object = (
+            world.transform(reference_T_grasp, world.root).homogeneous_matrix
+            @ grasp_candidate.grasp_pose.homogeneous_matrix.inverse()
+        ).pose
+        if not graspable.find_supporting_bodies(root_pose=world_T_object):
+            return 0.0
+        world_T_tool = world.transform(
+            end_effector.tool_frame_goal_for_grasp(reference_T_grasp), world.root
+        )
+        lowest, _ = graspable.collision_bounds(root_pose=world_T_object)
+        return max(
+            0.0,
+            float(lowest[2])
+            - end_effector.lowest_fingertip_height(world_T_tool=world_T_tool),
         )
 
     @staticmethod
@@ -640,6 +701,64 @@ class MovesToolCenterPoint(
                 name=name,
             )
         ]
+
+    def create_fingertip_support_allowances(
+        self,
+        *,
+        end_effector: EndEffector,
+        touched_object: IsGraspable,
+        root_pose: Pose,
+    ) -> list[UpdateTemporaryCollisionRules]:
+        """
+        :param end_effector: The gripper the action moves.
+        :param touched_object: The object the action acts on.
+        :param root_pose: Where the root of `touched_object` stands on its support.
+        :return: A new node letting the fingertips of `end_effector` touch what
+            `touched_object` rests on while it runs, where the gripper may touch only
+            its object and its fingertips
+            :attr:`~semantic_digital_twin.robots.robot_part_mixins.HasFingers.fingertips_may_touch_the_support`;
+            none otherwise.
+        """
+        if not (
+            self.lets_only_its_object_touch_the_gripper
+            and isinstance(end_effector, HasFingers)
+            and end_effector.fingertips_may_touch_the_support
+        ):
+            return []
+        return [
+            UpdateTemporaryCollisionRules(
+                temporary_rules=[
+                    AllowCollisionBetweenFingertipsAndSupport(
+                        hand=end_effector,
+                        supported_object=touched_object,
+                        root_pose=root_pose,
+                    )
+                ]
+            )
+        ]
+
+    def create_steps_letting_the_fingertips_touch_the_support(
+        self,
+        *,
+        steps: list[StatechartNode],
+        end_effector: EndEffector,
+        touched_object: IsGraspable,
+        root_pose: Pose,
+        name: str,
+    ) -> list[StatechartNode]:
+        """
+        :return: `steps`, during which the allowance of
+            :meth:`create_fingertip_support_allowances` holds; `steps` alone where there
+            is none.
+        """
+        allowances = self.create_fingertip_support_allowances(
+            end_effector=end_effector,
+            touched_object=touched_object,
+            root_pose=root_pose,
+        )
+        if not allowances:
+            return steps
+        return [Parallel(nodes=[Sequence(nodes=steps), *allowances], name=name)]
 
     def tool_center_point_goal(
         self,

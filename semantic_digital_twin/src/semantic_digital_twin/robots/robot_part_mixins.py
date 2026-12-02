@@ -147,6 +147,40 @@ class HasFingers(
         ]
         return thumb
 
+    # %% touching what the object rests on
+
+    @classproperty
+    def fingertips_may_touch_the_support(cls) -> bool:
+        """
+        Whether the fingertips may touch what an object rests on while the hand comes
+        down onto it to pick it up, closes on it, or sets it down and lets go of it,
+        where the hand otherwise keeps clear of everything but the object.
+        """
+        return False
+
+    @property
+    def fingertips_with_collision(self) -> list[Body]:
+        """
+        The tip of each finger, where it collides.
+        """
+        return [finger.tip for finger in self.fingers if finger.tip.has_collision()]
+
+    def lowest_fingertip_height(self, *, world_T_tool: Pose) -> float:
+        """
+        :param world_T_tool: Where the tool frame stands, in the world frame.
+        :return: The height of the lowest point of the fingertips' collision, with the
+            fingers as they stand now and the tool frame at `world_T_tool`.
+        """
+        heights = []
+        for fingertip in self.fingertips_with_collision:
+            mesh = fingertip.collision.combined_mesh.copy()
+            mesh.apply_transform(
+                world_T_tool.to_np()
+                @ self._world.compute_forward_kinematics_np(self.tool_frame, fingertip)
+            )
+            heights.append(mesh.bounds[0][2])
+        return float(min(heights))
+
     # %% where the hand holds an object
 
     @cached_property

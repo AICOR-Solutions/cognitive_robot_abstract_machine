@@ -475,6 +475,16 @@ class FrankaMobileFR3DuoGripper(EndEffector, ServoedRobotPart, ABC):
         """
         return 0.04
 
+    @classproperty
+    def fingertips_may_touch_the_support(cls) -> bool:
+        """
+        Differs from
+        :attr:`~semantic_digital_twin.robots.robot_part_mixins.HasFingers.fingertips_may_touch_the_support`
+        in letting them, so the hand takes a part lower than its fingertips' clearance
+        from a table or a container's floor, and sets it down there.
+        """
+        return True
+
     @property
     def drive_of_each_joint(self) -> dict[str, JointDrive]:
         """
