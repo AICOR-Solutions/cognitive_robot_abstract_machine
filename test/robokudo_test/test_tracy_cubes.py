@@ -168,10 +168,27 @@ def build_cube_scene(seed: int) -> CubeScene:
         body = Body(
             name=PrefixedName(name=f"{cube.color_name.name.lower()}_cube"),
             visual=ShapeCollection(
-                shapes=[Box(scale=Scale(*[scene.edge_length] * 3), color=cube.color)]
+                shapes=[
+                    Box(
+                        scale=Scale(
+                            x=scene.edge_length,
+                            y=scene.edge_length,
+                            z=scene.edge_length,
+                        ),
+                        color=cube.color,
+                    )
+                ]
             ),
             collision=ShapeCollection(
-                shapes=[Box(scale=Scale(*[scene.edge_length] * 3))]
+                shapes=[
+                    Box(
+                        scale=Scale(
+                            x=scene.edge_length,
+                            y=scene.edge_length,
+                            z=scene.edge_length,
+                        )
+                    )
+                ]
             ),
         )
         with world.modify_world():

@@ -714,7 +714,7 @@ def test_a_grasp_closes_only_once_the_gripper_settled_at_the_grasp(
     way onto the grasp then would carry it on into what it stands on.
     """
     world, robot, extensions = pr2_apartment_context
-    milk = world.get_semantic_annotations_by_type(Milk)[0]
+    milk = world.get_semantic_annotations_by_type(semantic_annotation_type=Milk)[0]
     pick_up = PickUpAction(
         grasp_candidate=milk.grasp_candidates()[0], arm=robot.left_arm
     )
@@ -764,7 +764,7 @@ def test_a_pick_up_letting_only_its_object_touch_allows_the_gripper_that_alone(
     pr2_apartment_context,
 ) -> None:
     world, robot, extensions = pr2_apartment_context
-    milk = world.get_semantic_annotations_by_type(Milk)[0]
+    milk = world.get_semantic_annotations_by_type(semantic_annotation_type=Milk)[0]
     end_effector = robot.left_arm.end_effector
     pick_up = PickUpAction(
         grasp_candidate=milk.grasp_candidates()[0], arm=robot.left_arm
@@ -788,7 +788,7 @@ def test_a_place_letting_only_its_object_touch_lets_the_object_touch_while_set_d
     pr2_apartment_context,
 ) -> None:
     world, robot, extensions = pr2_apartment_context
-    milk = world.get_semantic_annotations_by_type(Milk)[0]
+    milk = world.get_semantic_annotations_by_type(semantic_annotation_type=Milk)[0]
     pick_up = PickUpAction(
         grasp_candidate=milk.grasp_candidates()[0], arm=robot.left_arm
     )
@@ -820,7 +820,7 @@ def test_a_gripper_whose_fingertips_keep_clear_of_the_support_gets_no_allowance_
     PR2's grippers keep their clearance through a pick and a place.
     """
     world, robot, extensions = pr2_apartment_context
-    milk = world.get_semantic_annotations_by_type(Milk)[0]
+    milk = world.get_semantic_annotations_by_type(semantic_annotation_type=Milk)[0]
     pick_up = PickUpAction(
         grasp_candidate=milk.grasp_candidates()[0], arm=robot.left_arm
     )

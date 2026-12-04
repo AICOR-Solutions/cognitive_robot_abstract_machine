@@ -180,7 +180,9 @@ class HasFingers(
             mesh = fingertip.collision.combined_mesh.copy()
             mesh.apply_transform(
                 world_T_tool.to_np()
-                @ self._world.compute_forward_kinematics_np(self.tool_frame, fingertip)
+                @ self._world.compute_forward_kinematics_np(
+                    root=self.tool_frame, tip=fingertip
+                )
             )
             heights.append(mesh.bounds[0][2])
         return float(min(heights))
@@ -197,7 +199,9 @@ class HasFingers(
         Read closed whatever the hand stands in, and kept.
         """
         with self._world.reset_state_context():
-            self.get_joint_state_by_type(GripperState.CLOSE).apply_to(self._world)
+            self.get_joint_state_by_type(state_type=GripperState.CLOSE).apply_to(
+                world=self._world
+            )
             tool_P_thumb = self._tool_P_fingertip(finger=self.thumb)
             tool_P_other_tips = [
                 self._tool_P_fingertip(finger=finger)
@@ -233,7 +237,7 @@ class HasFingers(
     # %% reaching and reading back a grasp
 
     def tool_frame_goal_for_grasp(
-        self, grasp_pose: Pose3Dimensional
+        self, *, grasp_pose: Pose3Dimensional
     ) -> Pose3Dimensional:
         """
         Express a grasp frame as the goal that puts :attr:`tool_P_grasp_when_closed` on
@@ -242,7 +246,9 @@ class HasFingers(
         :param grasp_pose: The grasp frame to meet.
         :return: The pose the tool frame has to reach, in ``grasp_pose``'s frame.
         """
-        return self.tool_frame_goal_for_point(self.tool_P_grasp_when_closed, grasp_pose)
+        return self.tool_frame_goal_for_point(
+            tool_P_point=self.tool_P_grasp_when_closed, grasp_pose=grasp_pose
+        )
 
     @property
     def held_body_T_grasp(self) -> Pose3Dimensional:
@@ -252,7 +258,7 @@ class HasFingers(
 
         :return: The grasp frame, in the held body's frame.
         """
-        return self.held_body_T_grasp_at(self.tool_P_grasp_when_closed)
+        return self.held_body_T_grasp_at(tool_P_point=self.tool_P_grasp_when_closed)
 
 
 # %% the fingertips a gripper closes with

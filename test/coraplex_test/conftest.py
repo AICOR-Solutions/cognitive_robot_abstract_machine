@@ -183,7 +183,7 @@ def tracy_context(tracy_world):
     to its initial model and state after the test.
     """
     snapshot = WorldSnapshot.capture(world=tracy_world)
-    robot = tracy_world.get_semantic_annotations_by_type(Tracy)[0]
+    robot = tracy_world.get_semantic_annotations_by_type(semantic_annotation_type=Tracy)[0]
     yield tracy_world, robot, robot_extensions(robot)
     snapshot.restore()
 

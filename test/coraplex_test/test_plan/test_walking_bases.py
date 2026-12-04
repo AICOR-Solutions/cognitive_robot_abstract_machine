@@ -84,7 +84,9 @@ def test_a_walking_robot_walks_to_where_it_navigates(robot_on_a_leg):
 
 
 def test_a_driven_robot_is_left_to_its_drive(cylinder_bot_world):
-    [robot] = cylinder_bot_world.get_semantic_annotations_by_type(RobotOnAnOmniDrive)
+    [robot] = cylinder_bot_world.get_semantic_annotations_by_type(
+        semantic_annotation_type=RobotOnAnOmniDrive
+    )
 
     assert not WalkTheBaseOnItsLegs().is_applicable(plan_node=navigation_of(robot))
 
@@ -152,7 +154,9 @@ def test_a_driven_base_is_only_held(cylinder_bot_world):
     """
     A robot without a walking controller gets exactly the task it got before balancing.
     """
-    [robot] = cylinder_bot_world.get_semantic_annotations_by_type(RobotOnAnOmniDrive)
+    [robot] = cylinder_bot_world.get_semantic_annotations_by_type(
+        semantic_annotation_type=RobotOnAnOmniDrive
+    )
     action = navigation_of(robot, WalkingBasesStand())
 
     [hold] = action.keep_base_still()
@@ -207,7 +211,9 @@ def test_a_walking_base_is_not_held_where_the_context_does_not_hold_it(
 
 
 def test_a_driven_base_is_not_held(cylinder_bot_world, walk_then_fix_simulation):
-    [robot] = cylinder_bot_world.get_semantic_annotations_by_type(RobotOnAnOmniDrive)
+    [robot] = cylinder_bot_world.get_semantic_annotations_by_type(
+        semantic_annotation_type=RobotOnAnOmniDrive
+    )
 
     assert not HoldTheBaseOnceItStands().is_applicable(
         plan_node=navigation_of(

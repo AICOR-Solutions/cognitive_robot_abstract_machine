@@ -91,7 +91,7 @@ class CubesOnTheTable:
         :param y: Position of its centre in the world frame, in metres.
         :return: Its body.
         """
-        scale = Scale(*[self.edge_length] * 3)
+        scale = Scale(x=self.edge_length, y=self.edge_length, z=self.edge_length)
         body = Body(
             name=PrefixedName(name=name),
             visual=ShapeCollection(shapes=[Box(scale=scale, color=color)]),
@@ -136,7 +136,9 @@ def table_without_cubes(tracy_context) -> CubesOnTheTable:
     """
     world, tracy, extensions = tracy_context
     for arm in tracy.all_arms:
-        arm.get_joint_state_by_type(StaticJointState.PARK).apply_to(world)
+        arm.get_joint_state_by_type(state_type=StaticJointState.PARK).apply_to(
+            world=world
+        )
     world.notify_state_change()
     top = tracy.table.top_z
     return CubesOnTheTable(
@@ -248,7 +250,10 @@ def test_a_detection_of_a_color_moves_the_cube_of_that_color(
     [annotation] = Detection(
         semantic_annotation=Milk,
         pose=Pose3Dimensional.from_xyz_rpy(
-            *perceived_position, reference_frame=three_cubes.world.root
+            x=perceived_position[0],
+            y=perceived_position[1],
+            z=perceived_position[2],
+            reference_frame=three_cubes.world.root,
         ),
         color=ColorName.RED,
     ).apply_to(world=three_cubes.world, region=three_cubes.table_region)
@@ -342,7 +347,7 @@ def cube_size(scene: CubesOnTheTable) -> Scale:
     """
     :return: The extent of a cube of the scene.
     """
-    return Scale(*[scene.edge_length] * 3)
+    return Scale(x=scene.edge_length, y=scene.edge_length, z=scene.edge_length)
 
 
 def detection_at(
@@ -385,7 +390,9 @@ def test_a_detection_matching_no_body_becomes_a_new_body(
     )
     assert annotation.root.visual.color_names() == {ColorName.RED}
     extent = (
-        annotation.root.collision.as_bounding_box_collection_in_frame(annotation.root)
+        annotation.root.collision.bounding_box_collection_in_frame(
+            reference_frame=annotation.root
+        )
         .bounding_box()
         .scale
     )

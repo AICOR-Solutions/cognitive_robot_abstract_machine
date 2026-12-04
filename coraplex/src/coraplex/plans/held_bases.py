@@ -10,7 +10,8 @@ from dataclasses import dataclass
 
 from coraplex.plans.context_extensions import WalkingBasesHeld
 from cramph.data_types import ObservationStateValue
-from cramph.node import StatechartNode, SucceedsOnObservingTrue
+from coraplex.ticked_node import CoraplexTickedNode
+from cramph.node import SucceedsOnObservingTrue
 from semantic_digital_twin.world_description.world_entity import (
     KinematicStructureEntity,
 )
@@ -19,7 +20,7 @@ from semantic_digital_twin.world_description.world_entity import (
 
 
 @dataclass(eq=False, repr=False, kw_only=True)
-class BaseHeldWhereItStands(SucceedsOnObservingTrue, StatechartNode):
+class BaseHeldWhereItStands(CoraplexTickedNode, SucceedsOnObservingTrue):
     """
     Observes ``TRUE`` once the simulation holds the base of the robot rooted at
     :attr:`robot_root` where it stands, which it does once the base stood still, see

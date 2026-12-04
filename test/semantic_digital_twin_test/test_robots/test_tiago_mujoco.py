@@ -130,7 +130,7 @@ def test_the_raised_posture_keeps_every_arm_joint_off_its_limits(mounted_tiago):
     A posture on a joint's limit leaves the joint no room to hold it against a push.
     """
     for arm in mounted_tiago.all_arms:
-        raised = arm.get_joint_state_by_type(StaticJointState.RAISED)
+        raised = arm.get_joint_state_by_type(state_type=StaticJointState.RAISED)
         for connection, position in zip(raised.connections, raised.target_values):
             limits = connection.raw_dof.limits
             assert (

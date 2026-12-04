@@ -118,16 +118,16 @@ def test_the_driven_joint_starts_in_the_standing_posture(walking_simulation):
     world = walking_simulation.world
     controller = _controller(walking_simulation)
 
-    assert world.state[world.get_connection_by_name("leg").raw_dof.id].position == (
-        pytest.approx(controller.standing_posture["leg"])
-    )
+    assert world.state[
+        world.get_connection_by_name(name="leg").raw_dof.id
+    ].position == (pytest.approx(controller.standing_posture["leg"]))
 
 
 @needs_mujoco_in_ci
 def test_the_controller_is_asked_once_every_control_period(walking_simulation):
     controller = _controller(walking_simulation)
 
-    walking_simulation.step_simulation(timedelta(seconds=0.2))
+    walking_simulation.step_simulation(duration=timedelta(seconds=0.2))
 
     assert len(controller.calls) == round(0.2 / controller.control_period)
 
@@ -137,11 +137,11 @@ def test_the_leg_is_driven_to_the_controllers_answer(walking_simulation):
     world = walking_simulation.world
     controller = _controller(walking_simulation)
 
-    walking_simulation.step_simulation(timedelta(seconds=1.0))
+    walking_simulation.step_simulation(duration=timedelta(seconds=1.0))
 
-    assert world.state[world.get_connection_by_name("leg").raw_dof.id].position == (
-        pytest.approx(controller.leg_target, abs=0.02)
-    )
+    assert world.state[
+        world.get_connection_by_name(name="leg").raw_dof.id
+    ].position == (pytest.approx(controller.leg_target, abs=0.02))
 
 
 @needs_mujoco_in_ci
@@ -153,7 +153,7 @@ def test_the_controller_is_told_the_commanded_velocity(walking_simulation):
     world.state[drive.yaw.id].velocity = 0.2
     world.notify_state_change()
 
-    walking_simulation.step_simulation(timedelta(milliseconds=1))
+    walking_simulation.step_simulation(duration=timedelta(milliseconds=1))
 
     _, command = _controller(walking_simulation).calls[-1]
     assert command.to_array() == pytest.approx([0.4, -0.1, 0.2])
@@ -183,7 +183,7 @@ def test_the_controller_senses_the_bases_turn_in_the_bases_own_axes(
         0.1,
     ] / np.linalg.norm([0.9, 0.3, 0.2, 0.1])
 
-    walking_simulation.step_simulation(timedelta(milliseconds=1))
+    walking_simulation.step_simulation(duration=timedelta(milliseconds=1))
 
     senses, _ = _controller(walking_simulation).calls[-1]
     assert senses.angular_velocity == pytest.approx(turn)
@@ -193,7 +193,7 @@ def test_the_controller_senses_the_bases_turn_in_the_bases_own_axes(
 def test_the_controller_senses_gravity_straight_down_while_the_base_is_upright(
     walking_simulation,
 ):
-    walking_simulation.step_simulation(timedelta(milliseconds=1))
+    walking_simulation.step_simulation(duration=timedelta(milliseconds=1))
 
     senses, _ = _controller(walking_simulation).calls[-1]
     assert senses.gravity_direction == pytest.approx([0.0, 0.0, -1.0])
@@ -219,7 +219,7 @@ def test_the_bases_measured_pose_is_the_drives_odometry(walking_simulation):
     ).qposadr[0]
     data.qpos[orientation : orientation + 4] = [np.cos(yaw / 2), 0, 0, np.sin(yaw / 2)]
 
-    walking_simulation.step_simulation(timedelta(milliseconds=1))
+    walking_simulation.step_simulation(duration=timedelta(milliseconds=1))
 
     assert [
         world.state[degree_of_freedom.id].position
@@ -267,7 +267,7 @@ def _pelvis_position(simulation: MujocoSim) -> np.ndarray:
     walking = _walking(simulation)
     data = simulation.simulator._mj_data
     return data.body(
-        walking.drive.element_names.of(walking.drive.connection.child)
+        walking.drive.element_names.element_name(entity=walking.drive.connection.child)
     ).xpos.copy()
 
 
@@ -299,7 +299,7 @@ def test_a_base_that_walks_then_stands_is_held_from_the_start(
     """
     started_at = _pelvis_position(walk_then_fix_simulation)
 
-    walk_then_fix_simulation.step_simulation(timedelta(seconds=0.5))
+    walk_then_fix_simulation.step_simulation(duration=timedelta(seconds=0.5))
 
     assert _walking(walk_then_fix_simulation).held
     assert _pelvis_position(walk_then_fix_simulation) == pytest.approx(
@@ -314,7 +314,7 @@ def test_a_held_base_is_balanced_by_its_controller_until_held_and_then_not_asked
     controller = _controller(walk_then_fix_simulation)
     asked_until_held = len(controller.calls)
 
-    walk_then_fix_simulation.step_simulation(timedelta(seconds=0.5))
+    walk_then_fix_simulation.step_simulation(duration=timedelta(seconds=0.5))
 
     assert asked_until_held > 0
     assert len(controller.calls) == asked_until_held
@@ -330,7 +330,7 @@ def test_a_released_base_goes_on_from_what_its_controller_remembered(
     walking = _walking(walk_then_fix_simulation)
     walking.release()
     walk_then_fix_simulation.step_simulation(
-        timedelta(seconds=walking.landing_duration + 0.01)
+        duration=timedelta(seconds=walking.landing_duration + 0.01)
     )
 
     assert controller.calls[: len(remembered)] == remembered
@@ -346,7 +346,9 @@ def test_a_held_base_is_released_once_commanded_to_walk(walk_then_fix_simulation
     _command_walking(walk_then_fix_simulation, command)
 
     walk_then_fix_simulation.step_simulation(
-        timedelta(seconds=_walking(walk_then_fix_simulation).landing_duration + 0.1)
+        duration=timedelta(
+            seconds=_walking(walk_then_fix_simulation).landing_duration + 0.1
+        )
     )
 
     assert not _walking(walk_then_fix_simulation).held
@@ -365,7 +367,7 @@ def test_a_held_base_stays_held_while_commanded_slower_than_it_walks(
         / 2,
     )
 
-    walk_then_fix_simulation.step_simulation(timedelta(seconds=0.1))
+    walk_then_fix_simulation.step_simulation(duration=timedelta(seconds=0.1))
 
     assert _walking(walk_then_fix_simulation).held
 
@@ -377,7 +379,9 @@ def test_a_released_base_stands_while_commanded_slower_than_it_walks(
     controller = _controller(walk_then_fix_simulation)
     _command_walking(walk_then_fix_simulation, controller.pace.slowest_speed)
     walk_then_fix_simulation.step_simulation(
-        timedelta(seconds=_walking(walk_then_fix_simulation).landing_duration + 0.05)
+        duration=timedelta(
+            seconds=_walking(walk_then_fix_simulation).landing_duration + 0.05
+        )
     )
     _command_walking(
         walk_then_fix_simulation,
@@ -386,7 +390,7 @@ def test_a_released_base_stands_while_commanded_slower_than_it_walks(
         / 2,
     )
 
-    walk_then_fix_simulation.step_simulation(timedelta(seconds=0.05))
+    walk_then_fix_simulation.step_simulation(duration=timedelta(seconds=0.05))
 
     assert controller.calls[-1][1].to_array() == pytest.approx([0.0, 0.0, 0.0])
 
@@ -400,7 +404,7 @@ def test_a_held_base_lends_its_height_to_the_world(walk_then_fix_simulation):
     controller = _controller(walk_then_fix_simulation)
     walking = _walking(walk_then_fix_simulation)
     _command_walking(walk_then_fix_simulation, controller.pace.slowest_speed)
-    walk_then_fix_simulation.step_simulation(timedelta(seconds=0.2))
+    walk_then_fix_simulation.step_simulation(duration=timedelta(seconds=0.2))
     _command_walking(walk_then_fix_simulation, 0.0)
 
     walking.hold()
@@ -423,13 +427,13 @@ def test_a_released_base_is_held_once_it_stood_still_long_enough(
     controller.leg_target = controller.standing_posture["leg"]
     walking = _walking(walk_then_fix_simulation)
     _command_walking(walk_then_fix_simulation, controller.pace.slowest_speed)
-    walk_then_fix_simulation.step_simulation(timedelta(milliseconds=20))
+    walk_then_fix_simulation.step_simulation(duration=timedelta(milliseconds=20))
     _command_walking(walk_then_fix_simulation, 0.0)
     data = walk_then_fix_simulation.simulator._mj_data
     data.qvel[:] = 0.0
     held_at = []
     while not walking.hold_when_still():
-        walk_then_fix_simulation.step_simulation(timedelta(milliseconds=10))
+        walk_then_fix_simulation.step_simulation(duration=timedelta(milliseconds=10))
         held_at.append(data.time)
 
     assert walking.held
@@ -442,7 +446,7 @@ def test_a_fixed_base_is_held_where_it_starts_and_never_walks(fixed_simulation):
     started_at = _pelvis_position(fixed_simulation)
     _command_walking(fixed_simulation, controller.pace.fastest_speed)
 
-    fixed_simulation.step_simulation(timedelta(seconds=0.5))
+    fixed_simulation.step_simulation(duration=timedelta(seconds=0.5))
 
     assert _walking(fixed_simulation).held
     assert controller.calls == []
@@ -452,11 +456,11 @@ def test_a_fixed_base_is_held_where_it_starts_and_never_walks(fixed_simulation):
 @needs_mujoco_in_ci
 def test_the_legs_of_a_fixed_base_follow_the_world(fixed_simulation):
     world = fixed_simulation.world
-    leg = world.get_connection_by_name("leg").raw_dof
+    leg = world.get_connection_by_name(name="leg").raw_dof
     world.state[leg.id].position = -0.4
     world.notify_state_change()
 
-    fixed_simulation.step_simulation(timedelta(seconds=1.0))
+    fixed_simulation.step_simulation(duration=timedelta(seconds=1.0))
 
     assert fixed_simulation.walking_actuator_names == set()
     assert world.state[leg.id].position == pytest.approx(-0.4, abs=0.02)
@@ -471,7 +475,7 @@ def test_a_base_is_held_lifted_clear_of_the_floor_it_stood_on(drive_on_a_leg):
             collision=ShapeCollection(shapes=[Box(scale=Scale(x=4.0, y=4.0, z=0.1))]),
         )
         world.add_connection(
-            FixedConnection(
+            connection=FixedConnection(
                 parent=world.root,
                 child=floor,
                 parent_T_connection_expression=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
@@ -527,11 +531,11 @@ def test_a_released_base_is_let_go_only_once_lowered_back_onto_its_legs(
     walking.release()
 
     walk_then_fix_simulation.step_simulation(
-        timedelta(seconds=walking.landing_duration / 2)
+        duration=timedelta(seconds=walking.landing_duration / 2)
     )
     welded_while_landing = bool(data.eq_active[weld])
     walk_then_fix_simulation.step_simulation(
-        timedelta(seconds=walking.landing_duration)
+        duration=timedelta(seconds=walking.landing_duration)
     )
 
     assert (welded_while_landing, bool(data.eq_active[weld])) == (True, False)
@@ -609,7 +613,7 @@ def test_a_joint_state_commanded_at_the_start_drives_its_servo_while_the_base_st
     try:
         held = _walking(simulation).held
         finger_once_held = simulation.simulator.get_joint_value(
-            finger_joint.name.name
+            joint_name=finger_joint.name.name
         ).result
     finally:
         simulation.stop_simulation()

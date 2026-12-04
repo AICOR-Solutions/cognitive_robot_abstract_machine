@@ -439,7 +439,7 @@ def test_a_mimic_joint_the_world_moves_is_put_at_its_own_position():
         world.state[pendulum.hinge.raw_dof.id].position = 0.3
         world.notify_state_change()
         mirrored = simulation.simulator.get_joint_value(
-            pendulum.mirrored_hinge.name.name
+            joint_name=pendulum.mirrored_hinge.name.name
         ).result
     finally:
         simulation.stop_simulation()
@@ -466,7 +466,9 @@ def test_a_joint_state_commanded_at_the_start_drives_its_servo_from_the_first_st
     simulation = MujocoSim(world=world, headless=True)
     simulation.start_stepped_simulation(commanded_joint_states=[closed])
     try:
-        control = simulation.simulator.get_actuator("hinge_servo").result.ctrl[0]
+        control = simulation.simulator.get_actuator(
+            actuator_name="hinge_servo"
+        ).result.ctrl[0]
         shown_at_the_start = pendulum.mirrored_hinge.position
         simulation.step_simulation(duration=timedelta(seconds=2))
     finally:

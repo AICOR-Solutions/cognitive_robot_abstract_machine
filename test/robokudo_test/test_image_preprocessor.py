@@ -52,7 +52,7 @@ def preprocessor_seeing(
     """
     annotator = ImagePreprocessorAnnotator()
     pipeline = Pipeline("Sequence")
-    pipeline.add_child(annotator)
+    pipeline.add_child(child=annotator)
     outputs = AnnotatorOutputPerPipelineMap()
     outputs.map[pipeline.name] = AnnotatorOutputs()
     Blackboard().set("annotator_output_pipeline_map_buffer", outputs)

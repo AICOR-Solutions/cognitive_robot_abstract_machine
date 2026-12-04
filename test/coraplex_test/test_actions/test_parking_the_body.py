@@ -195,8 +195,8 @@ def test_an_arm_that_did_not_reach_and_stands_parked_parks_straight(
 ) -> None:
     world, pr2, extensions = pr2_apartment_context
     left_arm_declaring_a_raised_state.get_joint_state_by_type(
-        StaticJointState.PARK
-    ).apply_to(world)
+        state_type=StaticJointState.PARK
+    ).apply_to(world=world)
     other_arm = pr2.all_arms[1]
     park = ParkArmsAction(arms=pr2.all_arms)
 
@@ -220,7 +220,7 @@ def test_an_arm_standing_out_over_a_table_is_drawn_back_though_this_plan_did_not
     park_point = root_P_tool_in_state(world, arm.root, arm, StaticJointState.PARK)
     raised_point = root_P_tool_in_state(world, arm.root, arm, StaticJointState.RAISED)
     tool_point = world.compute_forward_kinematics_np(
-        arm.root, arm.end_effector.tool_frame
+        root=arm.root, tip=arm.end_effector.tool_frame
     )[:3, 3]
     assert np.linalg.norm(tool_point - park_point) > np.linalg.norm(
         raised_point - park_point
@@ -245,7 +245,7 @@ def test_a_torso_that_bent_to_reach_straightens_while_the_hand_is_drawn_back(
     torso = pr2.get_torso()
     torso_lift = connection_named(world, PR2Joint.TORSO_LIFT)
     declare_parked_state(torso, {torso_lift: 0.1}, monkeypatch)
-    torso_parked = torso.get_joint_state_by_type(StaticJointState.PARK)
+    torso_parked = torso.get_joint_state_by_type(state_type=StaticJointState.PARK)
     park = ParkArmsAction(arms=pr2.all_arms)
 
     compiled_park([pick_up_the_milk(world, arm), park], extensions)

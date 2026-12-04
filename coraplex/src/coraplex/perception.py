@@ -294,7 +294,7 @@ class Detection:
             world=world,
             world_root_T_self=world.transform(
                 spatial_object=self.pose, target_frame=world.root
-            ).homogeneous_matrix,
+            ).to_coordinate_change(),
             parent_connection_specification=Connection6DoFSpecification(),
             scale=self.size,
         )
@@ -402,8 +402,8 @@ class Detection:
                 semantic_annotation_type=HasSupportingSurface
             )
             if surface.root is not body
-            for box in surface.root.collision.as_bounding_box_collection_in_frame(
-                world.root
+            for box in surface.root.collision.bounding_box_collection_in_frame(
+                reference_frame=world.root
             ).bounding_boxes
             if box.min_x <= middle_x <= box.max_x
             and box.min_y <= middle_y <= box.max_y
@@ -594,7 +594,9 @@ class DetectedScene:
         return min(
             candidates,
             key=lambda body: float(
-                body.global_transform.position.euclidean_distance(detected_position)
+                body.global_transform.position.euclidean_distance(
+                    other=detected_position
+                )
             ),
             default=None,
         )

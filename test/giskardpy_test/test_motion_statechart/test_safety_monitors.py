@@ -248,7 +248,9 @@ def test_a_tool_outside_its_box_is_described_by_the_side_it_left(
     raised = _shifted_box(inside, np.array([0.0, 0.0, 0.5]))
     monitor = raised.create_monitor()
     _observe(world, monitor)
-    tool_height = world.compute_forward_kinematics_np(world.root, inside.tool)[2, 3]
+    tool_height = world.compute_forward_kinematics_np(root=world.root, tip=inside.tool)[
+        2, 3
+    ]
     floor = raised.minimum.to_np()[2]
     assert monitor.describe_violation() == (
         f"{inside.tool.name} is {(floor - tool_height) * 1000:.1f} mm past the box's "
@@ -312,7 +314,7 @@ def test_an_envelope_watches_each_constraint_and_cancels_on_any(pr2_world_state_
 def test_a_motion_leaving_the_box_is_cancelled_at_its_boundary(pr2_world_state_reset):
     world = pr2_world_state_reset
     box = _box_around_tool(world, 0.05)
-    start = world.compute_forward_kinematics_np(world.root, box.tool)[:3, 3]
+    start = world.compute_forward_kinematics_np(root=world.root, tip=box.tool)[:3, 3]
     goal = Point3Dimensional(*(start + [0.3, 0.0, 0.0]), reference_frame=world.root)
     reach = CartesianPosition(
         kinematic_chain=KinematicChain(root=world.root, tip=box.tool), goal_point=goal
@@ -322,7 +324,7 @@ def test_a_motion_leaving_the_box_is_cancelled_at_its_boundary(pr2_world_state_r
     with pytest.raises(SafetyConstraintViolated) as violated:
         executor.tick_until_end()
 
-    stopped = world.compute_forward_kinematics_np(world.root, box.tool)[:3, 3]
+    stopped = world.compute_forward_kinematics_np(root=world.root, tip=box.tool)[:3, 3]
     overshoot = stopped[0] - box.maximum.to_np()[0]
     [cancel] = statechart.get_nodes_by_type(node_type=CancelOnSafetyViolation)
     assert violated.value.constraint == box.constraint
@@ -334,7 +336,7 @@ def test_a_motion_leaving_the_box_is_cancelled_at_its_boundary(pr2_world_state_r
 def test_a_motion_is_held_below_its_tools_velocity_limit(pr2_world_state_reset):
     world = pr2_world_state_reset
     tool = _tool(world)
-    start = world.compute_forward_kinematics_np(world.root, tool)[:3, 3]
+    start = world.compute_forward_kinematics_np(root=world.root, tip=tool)[:3, 3]
     goal = Point3Dimensional(*(start + [0.3, 0.0, 0.0]), reference_frame=world.root)
     limit = MaximumToolVelocity(
         constraint="right tool velocity",
@@ -349,7 +351,7 @@ def test_a_motion_is_held_below_its_tools_velocity_limit(pr2_world_state_reset):
 
     executor.tick_until_end()
 
-    reached = world.compute_forward_kinematics_np(world.root, tool)[:3, 3]
+    reached = world.compute_forward_kinematics_np(root=world.root, tip=tool)[:3, 3]
     assert np.allclose(reached, goal.to_np()[:3], atol=0.01)
 
 

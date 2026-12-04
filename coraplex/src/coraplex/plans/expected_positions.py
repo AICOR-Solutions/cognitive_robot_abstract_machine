@@ -10,7 +10,8 @@ from dataclasses import dataclass
 
 from coraplex.plans.failures import BodiesMovedSinceGrounding, BodyDisplacement
 from cramph.data_types import ObservationStateValue
-from cramph.node import EndedByOwner, StatechartNode
+from coraplex.ticked_node import CoraplexTickedNode
+from cramph.node import EndedByOwner
 from krrood_spatial_math.spatial_types import Point3Dimensional
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.world_entity import Body
@@ -52,7 +53,7 @@ class ExpectedPosition:
 
 
 @dataclass(eq=False, repr=False, kw_only=True)
-class BodiesWhereExpected(EndedByOwner, StatechartNode):
+class BodiesWhereExpected(CoraplexTickedNode, EndedByOwner):
     """
     Observes ``TRUE`` once every body of :attr:`expected` lies within :attr:`tolerance`
     of its expected position; otherwise it ends the statechart with

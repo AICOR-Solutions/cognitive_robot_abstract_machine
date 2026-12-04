@@ -196,7 +196,7 @@ def reach_forward(
 
 
 def test_the_center_of_mass_weighs_every_body_of_the_branch(standing_world):
-    standing_world.get_connection_by_name("pelvis_T_arm").position = 0.44
+    standing_world.get_connection_by_name(name="pelvis_T_arm").position = 0.44
 
     # pelvis 10 kg and feet 2 kg at x=0, arm 10 kg at x=0.44
     assert center_of_mass_ahead_of_the_feet(standing_world) == pytest.approx(0.2)
@@ -242,6 +242,6 @@ def test_the_balance_moves_the_robots_joints_not_its_base(standing_world, balanc
     """
     reach_forward(standing_world, balance, ticks=200)
 
-    assert standing_world.get_connection_by_name("floor_T_pelvis").position == (
+    assert standing_world.get_connection_by_name(name="floor_T_pelvis").position == (
         pytest.approx(0.0)
     )

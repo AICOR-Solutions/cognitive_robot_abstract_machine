@@ -209,10 +209,10 @@ def test_a_region_tells_apart_the_bodies_an_annotation_describes(
     region looked in is the one that was seen.
     """
     world, view, extensions = pr2_apartment_context
-    milk_body = world.get_body_by_name("milk.stl")
-    spoon_body = world.get_body_by_name("spoon.stl")
+    milk_body = world.get_body_by_name(name="milk.stl")
+    spoon_body = world.get_body_by_name(name="spoon.stl")
     with world.modify_world():
-        world.add_semantic_annotation(Milk(root=spoon_body))
+        world.add_semantic_annotation(semantic_annotation=Milk(root=spoon_body))
     around_the_milk = VolumetricBoundingBox(
         origin=HomogeneousTransformationMatrix3Dimensional(reference_frame=milk_body),
         min_x=-0.1,
@@ -1832,9 +1832,11 @@ def test_a_detection_in_a_box_moves_the_body_inside_it(pr2_apartment_context) ->
     which one the detection is about.
     """
     world, view, extensions = pr2_apartment_context
-    milk_body = world.get_body_by_name("milk.stl")
+    milk_body = world.get_body_by_name(name="milk.stl")
     with world.modify_world():
-        world.add_semantic_annotation(Milk(root=world.get_body_by_name("spoon.stl")))
+        world.add_semantic_annotation(
+            semantic_annotation=Milk(root=world.get_body_by_name(name="spoon.stl"))
+        )
     detection = DetectAction(
         technique=DetectionTechnique.TYPES,
         object_sem_annotation=Milk,
@@ -1864,7 +1866,9 @@ def test_a_detection_that_cannot_tell_which_body_it_saw_fails_the_plan(
     """
     world, view, extensions = pr2_apartment_context
     with world.modify_world():
-        world.add_semantic_annotation(Milk(root=world.get_body_by_name("spoon.stl")))
+        world.add_semantic_annotation(
+            semantic_annotation=Milk(root=world.get_body_by_name(name="spoon.stl"))
+        )
     detection = DetectAction(
         technique=DetectionTechnique.TYPES,
         object_sem_annotation=Milk,

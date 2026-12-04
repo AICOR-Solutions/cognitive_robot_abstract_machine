@@ -184,10 +184,10 @@ def test_a_place_releases_an_object_contact_carries_by_the_grasp_its_pick_up_too
     turned in the hand. The release keeps to the grasp the pick-up before it took.
     """
     world, robot, extensions = simple_pr2_context
-    milk_body = world.get_body_by_name("milk.stl")
+    milk_body = world.get_body_by_name(name="milk.stl")
     milk = Milk(root=milk_body)
     with world.modify_world():
-        world.add_semantic_annotation(milk)
+        world.add_semantic_annotation(semantic_annotation=milk)
     [grasp, *_] = milk.grasp_candidates()
     target = Pose3Dimensional.from_xyz_rpy(
         x=1.2, y=0.4, z=0.9, reference_frame=world.root

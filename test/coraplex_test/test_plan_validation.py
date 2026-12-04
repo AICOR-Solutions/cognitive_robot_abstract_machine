@@ -169,7 +169,9 @@ def cube_on_the_table(tracy_context) -> CubeOnTheTable:
     """
     world, tracy, extensions = tracy_context
     for arm in tracy.all_arms:
-        arm.get_joint_state_by_type(StaticJointState.PARK).apply_to(world)
+        arm.get_joint_state_by_type(state_type=StaticJointState.PARK).apply_to(
+            world=world
+        )
     world.notify_state_change()
     scene = CubeOnTheTable(
         world=world,
@@ -185,11 +187,11 @@ def cube_on_the_table(tracy_context) -> CubeOnTheTable:
     )
     with world.modify_world():
         world.add_connection(
-            Connection6DoF.create_with_dofs(
+            connection=Connection6DoF.create_with_dofs(
                 world=world, parent=world.root, child=scene.cube
             )
         )
-        world.add_semantic_annotation(IsGraspable(root=scene.cube))
+        world.add_semantic_annotation(semantic_annotation=IsGraspable(root=scene.cube))
     scene.put_cube_at(0.55, 0.1)
     return scene
 
@@ -570,7 +572,7 @@ def lowest_height(body: Body, world: World) -> float:
     :return: The height of the body's lowest point in `world`.
     """
     return float(
-        body.collision.as_bounding_box_collection_in_frame(world.root)
+        body.collision.bounding_box_collection_in_frame(reference_frame=world.root)
         .bounding_box()
         .min_z
     )
@@ -650,8 +652,8 @@ def table_box(scene: CubeOnTheTable) -> VolumetricBoundingBox:
     """
     :return: The box of Tracy's table body, in the world frame.
     """
-    return scene.tracy.table.root.collision.as_bounding_box_collection_in_frame(
-        scene.world.root
+    return scene.tracy.table.root.collision.bounding_box_collection_in_frame(
+        reference_frame=scene.world.root
     ).bounding_box()
 
 

@@ -175,12 +175,14 @@ class DetectBeforeGrasp(SequentialInsertion[ReachAction]):
             DetectAction(
                 technique=DetectionTechnique.TYPES,
                 object_sem_annotation=type(plan_node.grasp_candidate.graspable),
-                detection_box=graspable_body.collision.as_bounding_box_collection_in_frame(
-                    graspable_body
+                detection_box=graspable_body.collision.bounding_box_collection_in_frame(
+                    reference_frame=graspable_body
                 )
                 .bounding_box()
                 .bloat(
-                    self.search_distance, self.search_distance, self.search_distance
+                    x_amount=self.search_distance,
+                    y_amount=self.search_distance,
+                    z_amount=self.search_distance,
                 ),
                 accept_first_if_multiple=True,
             ),

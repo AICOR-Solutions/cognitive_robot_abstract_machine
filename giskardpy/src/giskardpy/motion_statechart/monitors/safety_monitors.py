@@ -41,7 +41,7 @@ from semantic_digital_twin.world_description.world_entity import (
 
 
 @dataclass(eq=False, repr=False, kw_only=True)
-class SafetyMonitor(EndedByOwner, MotionStatechartNode, ABC):
+class SafetyMonitor(MotionStatechartNode, EndedByOwner, ABC):
     """
     Observes ``True`` while the safety constraint it watches is violated.
     """

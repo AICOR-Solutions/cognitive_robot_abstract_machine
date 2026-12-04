@@ -72,8 +72,8 @@ def sliding_world() -> World:
 
 
 def test_a_body_without_inertial_is_weighed_by_its_shapes(sliding_world):
-    root = sliding_world.get_body_by_name("root")
-    sliding_world.get_connection_by_name("root_T_cube").position = 1.0
+    root = sliding_world.get_body_by_name(name="root")
+    sliding_world.get_connection_by_name(name="root_T_cube").position = 1.0
 
     center = sliding_world.compose_center_of_mass_expression(
         branch_root=root, reference_frame=root
@@ -83,22 +83,22 @@ def test_a_body_without_inertial_is_weighed_by_its_shapes(sliding_world):
 
 
 def test_the_center_of_mass_follows_the_joints(sliding_world):
-    root = sliding_world.get_body_by_name("root")
+    root = sliding_world.get_body_by_name(name="root")
     center = sliding_world.compose_center_of_mass_expression(
         branch_root=root, reference_frame=root
     )
 
-    sliding_world.get_connection_by_name("root_T_cube").position = 0.4
+    sliding_world.get_connection_by_name(name="root_T_cube").position = 0.4
 
     assert center.evaluate()[0] == pytest.approx(0.2)
 
 
 def test_a_body_attached_to_the_branch_is_weighed(sliding_world):
-    root = sliding_world.get_body_by_name("root")
+    root = sliding_world.get_body_by_name(name="root")
     with sliding_world.modify_world():
         sliding_world.add_connection(
-            FixedConnection(
-                parent=sliding_world.get_body_by_name("cube"),
+            connection=FixedConnection(
+                parent=sliding_world.get_body_by_name(name="cube"),
                 child=cube_of_water("held"),
                 parent_T_connection_expression=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
                     x=1.5

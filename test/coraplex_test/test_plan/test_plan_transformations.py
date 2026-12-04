@@ -652,7 +652,7 @@ def test_the_perception_looks_for_the_object_around_where_the_world_holds_it(
     only near that object and not at others of its kind.
     """
     world, view, extensions = pr2_apartment_context
-    milk = world.get_semantic_annotations_by_type(Milk)[0]
+    milk = world.get_semantic_annotations_by_type(semantic_annotation_type=Milk)[0]
     transformation = DetectBeforeGrasp()
 
     plan = rewritten(reach_action(milk, view), extensions, [transformation])
@@ -661,9 +661,11 @@ def test_the_perception_looks_for_the_object_around_where_the_world_holds_it(
     distance = transformation.search_distance
     assert (
         detection.detection_box
-        == milk.root.collision.as_bounding_box_collection_in_frame(milk.root)
+        == milk.root.collision.bounding_box_collection_in_frame(
+            reference_frame=milk.root
+        )
         .bounding_box()
-        .bloat(distance, distance, distance)
+        .bloat(x_amount=distance, y_amount=distance, z_amount=distance)
     )
 
 
@@ -681,7 +683,7 @@ def test_a_robot_that_cannot_turn_its_camera_detects_without_looking(
     )
     with world.modify_world():
         world.add_connection(
-            FixedConnection(
+            connection=FixedConnection(
                 parent=world.root,
                 child=block,
                 parent_T_connection_expression=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
@@ -690,7 +692,7 @@ def test_a_robot_that_cannot_turn_its_camera_detects_without_looking(
             )
         )
         milk = Milk(root=block)
-        world.add_semantic_annotation(milk)
+        world.add_semantic_annotation(semantic_annotation=milk)
 
     plan = rewritten(
         ReachAction(
@@ -1864,7 +1866,7 @@ def test_a_two_finger_gripper_is_closed_to_a_width_not_squeezed_like_a_pinch(
     two-finger gripper's grasp in physics is rewritten as before.
     """
     world, view, extensions = pr2_apartment_context
-    milk = world.get_semantic_annotations_by_type(Milk)[0]
+    milk = world.get_semantic_annotations_by_type(semantic_annotation_type=Milk)[0]
 
     plan = rewritten(
         GraspingAction(grasp_candidate=grasp_of(milk), arm=left_or_only_arm(view)),
@@ -1882,7 +1884,7 @@ def test_a_pick_up_in_physics_checks_that_the_object_rises_with_the_hand(
     pr2_apartment_context,
 ):
     world, view, extensions = pr2_apartment_context
-    milk = world.get_semantic_annotations_by_type(Milk)[0]
+    milk = world.get_semantic_annotations_by_type(semantic_annotation_type=Milk)[0]
     arm = left_or_only_arm(view)
 
     plan = rewritten(
@@ -1908,7 +1910,7 @@ def test_a_kinematic_pick_up_carries_its_object_without_a_check(
     The world model carries a picked object along with the hand where no physics runs.
     """
     world, view, extensions = pr2_apartment_context
-    milk = world.get_semantic_annotations_by_type(Milk)[0]
+    milk = world.get_semantic_annotations_by_type(semantic_annotation_type=Milk)[0]
 
     plan = rewritten(
         PickUpAction(grasp_candidate=grasp_of(milk), arm=left_or_only_arm(view)),

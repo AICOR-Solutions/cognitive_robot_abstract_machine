@@ -371,8 +371,8 @@ def test_an_open_franka_hand_stands_eight_centimetres_wide(
     """
     for arm in robot.all_arms:
         gripper = arm.end_effector
-        opened = gripper.get_joint_state_by_type(GripperState.OPEN)
-        closed = gripper.get_joint_state_by_type(GripperState.CLOSE)
+        opened = gripper.get_joint_state_by_type(state_type=GripperState.OPEN)
+        closed = gripper.get_joint_state_by_type(state_type=GripperState.CLOSE)
         assert list(opened.target_values) == [0.04, 0.04]
         assert list(closed.target_values) == [0.0, 0.0]
         assert gripper.separation_when_open == pytest.approx(0.08, abs=0.005)

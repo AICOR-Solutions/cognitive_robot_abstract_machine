@@ -444,7 +444,7 @@ def test_a_plan_breaking_a_safety_constraint_is_cancelled_and_no_failure(
     """
     world, robot_view, extensions = pr2_apartment_context
     envelope = _low_ceiling(world)
-    torso = world.get_degree_of_freedom_by_name(PR2Joint.TORSO_LIFT).id
+    torso = world.get_degree_of_freedom_by_name(name=PR2Joint.TORSO_LIFT).id
     position_before = world.state[torso].position
     executor = simulated_executor(extensions, safety=envelope)
     executor.compile(

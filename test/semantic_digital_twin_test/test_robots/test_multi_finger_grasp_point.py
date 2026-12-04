@@ -254,9 +254,9 @@ def test_the_tool_frame_goal_puts_the_grasp_point_on_the_grasp(
         x=0.4, y=-0.1, z=0.3, roll=0.2, pitch=1.1, reference_frame=world.root
     )
 
-    goal = hand.tool_frame_goal_for_grasp(grasp)
+    goal = hand.tool_frame_goal_for_grasp(grasp_pose=grasp)
 
-    reached = goal.homogeneous_matrix @ Point3Dimensional(
+    reached = goal.to_coordinate_change() @ Point3Dimensional(
         *hand.tool_P_grasp_when_closed.to_np()[:3], reference_frame=hand.tool_frame
     )
     assert reached.to_np()[:3] == pytest.approx(grasp.to_np()[:3, 3])
@@ -278,13 +278,13 @@ def test_a_held_body_is_read_back_at_the_grasp_it_was_taken_by(
         collision=ShapeCollection(shapes=[Box(scale=Scale(x=0.03, y=0.03, z=0.03))]),
     )
     body_T_grasp = Pose3Dimensional.from_xyz_rpy(x=0.01, z=0.015, pitch=np.pi / 2)
-    body_T_tool = hand.tool_frame_goal_for_grasp(body_T_grasp)
+    body_T_tool = hand.tool_frame_goal_for_grasp(grasp_pose=body_T_grasp)
     with world.modify_world():
         world.add_connection(
             connection=FixedConnection(
                 parent=hand.tool_frame,
                 child=held,
-                parent_T_connection_expression=body_T_tool.homogeneous_matrix.inverse(),
+                parent_T_connection_expression=body_T_tool.to_coordinate_change().inverse(),
             )
         )
 

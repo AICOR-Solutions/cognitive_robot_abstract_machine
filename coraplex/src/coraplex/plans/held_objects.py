@@ -9,14 +9,15 @@ from dataclasses import dataclass, field
 
 from coraplex.plans.failures import ObjectLeftBehindByTheHand
 from cramph.data_types import ObservationStateValue
-from cramph.node import EndedByOwner, StatechartNode
+from coraplex.ticked_node import CoraplexTickedNode
+from cramph.node import EndedByOwner
 from semantic_digital_twin.world_description.world_entity import Body
 
 # %% rising with the hand
 
 
 @dataclass(eq=False, repr=False, kw_only=True)
-class ObjectRisesWithTheHand(EndedByOwner, StatechartNode):
+class ObjectRisesWithTheHand(CoraplexTickedNode, EndedByOwner):
     """
     Observes ``TRUE`` while :attr:`held_body` has risen as far as :attr:`tool_frame`
     since this node started, within :attr:`tolerance`; otherwise it ends the statechart

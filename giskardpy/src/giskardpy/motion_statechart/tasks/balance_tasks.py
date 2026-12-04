@@ -35,7 +35,7 @@ from semantic_digital_twin.world_description.world_entity import (
 
 
 @dataclass(kw_only=True)
-class FloorPlan:
+class FloorPlanBetweenTheFeet:
     """
     Coordinates across the floor, seen from above: along and across the way a robot
     faces, measured from the point midway between its feet.
@@ -165,7 +165,7 @@ class CenterOfMassOverTheFeet(Task):
         artifacts.observation = sm.Scalar.const_true()
         return artifacts
 
-    def _floor_plan(self) -> FloorPlan:
+    def _floor_plan(self) -> FloorPlanBetweenTheFeet:
         """
         :return: The floor plan measured from midway between the feet, facing the way
             :attr:`robot_root` faces.
@@ -178,7 +178,9 @@ class CenterOfMassOverTheFeet(Task):
         )
         facing = self._root_pose.root_T_tip.rotation_matrix.x_vector()
         length = sm.sqrt(facing.x**2 + facing.y**2)
-        return FloorPlan(origin=origin, forward=(facing.x / length, facing.y / length))
+        return FloorPlanBetweenTheFeet(
+            origin=origin, forward=(facing.x / length, facing.y / length)
+        )
 
     def _world_T_body(
         self, *, body: Body
@@ -200,7 +202,9 @@ class CenterOfMassOverTheFeet(Task):
         return [
             self._world_T_body(body=foot).dot(other=corner)
             for foot in self.feet
-            for corner in foot.collision.as_bounding_box_collection_in_frame(foot)
+            for corner in foot.collision.bounding_box_collection_in_frame(
+                reference_frame=foot
+            )
             .bounding_box()
             .get_points()
         ]

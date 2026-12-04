@@ -191,7 +191,7 @@ class PointingAt(
 
 
 @dataclass(eq=False, repr=False, kw_only=True)
-class InFieldOfView(EndedByOwner, MotionStatechartNode):
+class InFieldOfView(MotionStatechartNode, EndedByOwner):
     """
     Observes ``True`` while the origin of :attr:`target` lies inside the pyramid the
     field of view of :attr:`camera` spans within its range, at least :attr:`margin`

@@ -54,7 +54,9 @@ def test_a_walking_goal_walks_at_the_pace_of_the_robots_controller(robot_on_a_le
 def test_a_walking_goal_cannot_walk_a_base_that_does_not_walk(
     cylinder_bot_world,
 ):
-    [robot] = cylinder_bot_world.get_semantic_annotations_by_type(RobotOnAnOmniDrive)
+    [robot] = cylinder_bot_world.get_semantic_annotations_by_type(
+        semantic_annotation_type=RobotOnAnOmniDrive
+    )
     target = Pose3Dimensional.from_xyz_rpy(
         x=1, y=2, z=0, reference_frame=cylinder_bot_world.root
     )

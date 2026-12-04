@@ -2970,7 +2970,7 @@ class MujocoWalking:
                 for actuator in world.actuators
                 if degree_of_freedom in actuator.dofs
             ]
-            names[joint_name] = self.drive.element_names.of(actuator)
+            names[joint_name] = self.drive.element_names.element_name(entity=actuator)
         return names
 
     @property
@@ -2995,7 +2995,7 @@ class MujocoWalking:
         return mujoco.mj_name2id(
             self.simulator._mj_model,
             mujoco.mjtObj.mjOBJ_BODY,
-            self.drive.element_names.of(self.drive.connection.child),
+            self.drive.element_names.element_name(entity=self.drive.connection.child),
         )
 
     def joint_address(self, *, joint_name: str) -> tuple[int, int]:
@@ -3007,7 +3007,7 @@ class MujocoWalking:
         joint_id = mujoco.mj_name2id(
             model,
             mujoco.mjtObj.mjOBJ_JOINT,
-            self.drive.element_names.of(
+            self.drive.element_names.element_name(entity=
                 self.drive.world.get_connection_by_name(name=joint_name)
             ),
         )
@@ -6158,8 +6158,10 @@ class MujocoSim(MultiSim):
         for connection in self.world.connections:
             if not isinstance(connection, WheeledDrive):
                 continue
-            drive = MujocoConnectionJoints.of(
-                connection, self.world, self.synchronizer.element_names
+            drive = MujocoConnectionJoints.from_connection(
+                connection=connection,
+                world=self.world,
+                element_names=self.synchronizer.element_names,
             )
             controller_type = drive.walking_controller_type
             if controller_type is None:

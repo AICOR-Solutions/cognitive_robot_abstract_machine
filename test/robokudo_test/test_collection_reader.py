@@ -237,7 +237,7 @@ def test_collection_reader_requires_pipeline(reader_pipeline: ReaderPipeline) ->
     Acquisition without an owning pipeline fails before writing sensor data.
     """
     reader_pipeline.camera_interface.has_new_data.return_value = True
-    reader_pipeline.pipeline.remove_child(reader_pipeline.reader)
+    reader_pipeline.pipeline.remove_child(child=reader_pipeline.reader)
     assert reader_pipeline.reader.update() == Status.FAILURE
     reader_pipeline.camera_interface.set_data.assert_not_called()
 
@@ -262,7 +262,7 @@ def test_collection_reader_initialization_requires_sequence(
     """
     Invalid parent placement raises the specific initialization error.
     """
-    reader_pipeline.pipeline.remove_child(reader_pipeline.reader)
+    reader_pipeline.pipeline.remove_child(child=reader_pipeline.reader)
     with pytest.raises(InvalidCollectionReaderParent):
         reader_pipeline.reader.initialise()
 
@@ -319,7 +319,7 @@ def pipeline_reading(camera_interface: CameraInterface) -> Pipeline:
     """
     pipeline = Pipeline("Pipeline")
     pipeline.add_child(
-        CollectionReaderAnnotator(
+        child=CollectionReaderAnnotator(
             descriptor=CollectionReaderAnnotator.Descriptor(
                 camera_config=camera_interface.camera_config,
                 camera_interface=camera_interface,
