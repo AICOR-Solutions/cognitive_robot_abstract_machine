@@ -59,41 +59,35 @@ def drive_on_a_leg() -> OmniDrive:
     return robot_on_a_leg_drive()
 
 
-@pytest.fixture
-def walking_simulation(drive_on_a_leg):
-    simulation = MujocoSim(world=drive_on_a_leg._world, headless=True)
+def _started_simulation(drive: OmniDrive, mode: PhysicalBaseMode):
+    simulation = MujocoSim(world=drive._world, headless=True, walking_mode=mode)
     simulation.start_stepped_simulation()
     yield simulation
     simulation.stop_simulation()
+
+
+@pytest.fixture
+def walking_simulation(drive_on_a_leg):
+    yield from _started_simulation(drive_on_a_leg, PhysicalBaseMode.WALKING)
 
 
 @pytest.fixture
 def walk_then_fix_simulation(drive_on_a_leg):
-    simulation = MujocoSim(
-        world=drive_on_a_leg._world,
-        headless=True,
-        walking_mode=PhysicalBaseMode.WALK_THEN_FIX,
-    )
-    simulation.start_stepped_simulation()
-    yield simulation
-    simulation.stop_simulation()
+    yield from _started_simulation(drive_on_a_leg, PhysicalBaseMode.WALK_THEN_FIX)
 
 
 @pytest.fixture
 def fixed_simulation(drive_on_a_leg):
-    simulation = MujocoSim(
-        world=drive_on_a_leg._world,
-        headless=True,
-        walking_mode=PhysicalBaseMode.FIXED,
-    )
-    simulation.start_stepped_simulation()
-    yield simulation
-    simulation.stop_simulation()
+    yield from _started_simulation(drive_on_a_leg, PhysicalBaseMode.FIXED)
+
+
+def _walking(simulation: MujocoSim) -> MujocoWalking:
+    [walking] = simulation.walking
+    return walking
 
 
 def _controller(simulation: MujocoSim) -> RecordingWalkingController:
-    [walking] = simulation.walking
-    return walking.controller
+    return _walking(simulation).controller
 
 
 # %% the compiled model
@@ -106,24 +100,11 @@ def test_a_walking_base_floats_on_three_slides_and_a_ball(drive_on_a_leg, tmp_pa
         drive=drive_on_a_leg, element_names=builder.element_names
     )
     [pelvis] = [body for body in builder.spec.bodies if body.name == "pelvis"]
+    slide, ball = mujoco.mjtJoint.mjJNT_SLIDE, mujoco.mjtJoint.mjJNT_BALL
 
     assert [(joint.name, joint.type) for joint in pelvis.joints] == [
-        (
-            floating_base.joint_name(joint=FloatingBaseJoint.X),
-            mujoco.mjtJoint.mjJNT_SLIDE,
-        ),
-        (
-            floating_base.joint_name(joint=FloatingBaseJoint.Y),
-            mujoco.mjtJoint.mjJNT_SLIDE,
-        ),
-        (
-            floating_base.joint_name(joint=FloatingBaseJoint.HEIGHT),
-            mujoco.mjtJoint.mjJNT_SLIDE,
-        ),
-        (
-            floating_base.joint_name(joint=FloatingBaseJoint.ORIENTATION),
-            mujoco.mjtJoint.mjJNT_BALL,
-        ),
+        (floating_base.joint_name(joint=joint), joint_type)
+        for joint, joint_type in zip(FloatingBaseJoint, [slide, slide, slide, ball])
     ]
 
 
@@ -164,7 +145,7 @@ def test_the_leg_is_driven_to_the_controllers_answer(walking_simulation):
 @needs_mujoco_in_ci
 def test_the_controller_is_told_the_commanded_velocity(walking_simulation):
     world = walking_simulation.world
-    [drive] = [walking.drive.connection for walking in walking_simulation.walking]
+    drive = _walking(walking_simulation).drive.connection
     world.state[drive.x_velocity.id].velocity = 0.4
     world.state[drive.y_velocity.id].velocity = -0.1
     world.state[drive.yaw.id].velocity = 0.2
@@ -186,11 +167,10 @@ def test_the_controller_senses_the_bases_turn_in_the_bases_own_axes(
     """
     simulator = walking_simulation.simulator
     model, data = simulator._mj_model, simulator._mj_data
-    [walking] = walking_simulation.walking
     ball = model.joint(
-        MujocoFloatingBase(
-            drive=walking.drive.connection, element_names=walking.drive.element_names
-        ).joint_name(joint=FloatingBaseJoint.ORIENTATION)
+        _walking(walking_simulation).floating_base.joint_name(
+            joint=FloatingBaseJoint.ORIENTATION
+        )
     )
     turn = np.array([0.3, -0.5, 0.7])
     data.qvel[ball.dofadr[0] : ball.dofadr[0] + 3] = turn
@@ -222,11 +202,9 @@ def test_the_bases_measured_pose_is_the_drives_odometry(walking_simulation):
     world = walking_simulation.world
     simulator = walking_simulation.simulator
     model, data = simulator._mj_model, simulator._mj_data
-    [walking] = walking_simulation.walking
+    walking = _walking(walking_simulation)
     drive = walking.drive.connection
-    floating_base = MujocoFloatingBase(
-        drive=drive, element_names=walking.drive.element_names
-    )
+    floating_base = walking.floating_base
     yaw = 0.4
     data.qpos[
         model.joint(floating_base.joint_name(joint=FloatingBaseJoint.X)).qposadr[0]
@@ -280,11 +258,6 @@ def test_a_robot_counts_as_still_while_its_walking_legs_keep_stepping(
 # %% holding the base where it stands
 
 
-def _walking(simulation: MujocoSim) -> MujocoWalking:
-    [walking] = simulation.walking
-    return walking
-
-
 def _pelvis_position(simulation: MujocoSim) -> np.ndarray:
     """
     :return: Where the pelvis of the walking robot is in the physics now.
@@ -304,20 +277,15 @@ def _command_walking(simulation: MujocoSim, forward: float) -> None:
 
 
 @needs_mujoco_in_ci
-def test_a_walking_base_is_built_with_a_hold_that_starts_released(drive_on_a_leg):
-    simulation = MujocoSim(world=drive_on_a_leg._world, headless=True)
-    simulation.start_stepped_simulation()
-    walking = _walking(simulation)
-    model = simulation.simulator._mj_model
-    data = simulation.simulator._mj_data
-    hold_name = MujocoFloatingBase(
-        drive=drive_on_a_leg, element_names=walking.drive.element_names
-    ).hold_name
+def test_a_walking_base_is_built_with_a_hold_that_starts_released(walking_simulation):
+    walking = _walking(walking_simulation)
+    model = walking_simulation.simulator._mj_model
+    data = walking_simulation.simulator._mj_data
+    hold_name = walking.floating_base.hold_name
 
     assert model.equality(hold_name).type == mujoco.mjtEq.mjEQ_WELD
     assert not data.eq_active[model.equality(hold_name).id]
     assert not walking.held
-    simulation.stop_simulation()
 
 
 @needs_mujoco_in_ci

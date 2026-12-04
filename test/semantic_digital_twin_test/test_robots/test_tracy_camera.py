@@ -98,58 +98,44 @@ def test_tracys_camera_sees_a_block_on_its_table_past_its_own_housing(
 # %% what lies in the camera's field of view
 
 
-def test_the_middle_of_tracys_table_lies_in_its_cameras_field_of_view(
-    tracy: Tracy,
+@pytest.mark.parametrize(
+    "point_in_view, seen",
+    [
+        # the middle of the table, which the camera looks down at
+        (
+            lambda tracy, camera: Point3(
+                0.55, 0.0, tracy.table.top_z, reference_frame=tracy._world.root
+            ),
+            True,
+        ),
+        # the side edge of the table, beyond the camera's horizontal angle
+        (
+            lambda tracy, camera: Point3(
+                0.6, 0.75, tracy.table.top_z, reference_frame=tracy._world.root
+            ),
+            False,
+        ),
+        # behind the optical frame
+        (
+            lambda tracy, camera: Point3(0.0, 0.0, -0.5, reference_frame=camera.root),
+            False,
+        ),
+        # nearer than the camera's minimum distance
+        (
+            lambda tracy, camera: Point3(
+                0.0,
+                0.0,
+                camera.camera_range.minimum_distance / 2,
+                reference_frame=camera.root,
+            ),
+            False,
+        ),
+    ],
+    ids=["table middle", "table side edge", "behind", "too near"],
+)
+def test_what_lies_in_tracys_cameras_field_of_view(
+    tracy: Tracy, point_in_view, seen: bool
 ) -> None:
-    """
-    Tracy's camera looks down at the middle of its table.
-    """
     camera = tracy.get_default_camera()
-    table_middle = Point3(
-        0.55, 0.0, tracy.table.top_z, reference_frame=tracy._world.root
-    )
 
-    assert camera.is_in_field_of_view(point=table_middle)
-
-
-def test_the_side_edge_of_tracys_table_lies_outside_its_cameras_field_of_view(
-    tracy: Tracy,
-) -> None:
-    """
-    The side edge of the table lies beyond the camera's horizontal angle.
-    """
-    camera = tracy.get_default_camera()
-    side_edge = Point3(0.6, 0.75, tracy.table.top_z, reference_frame=tracy._world.root)
-
-    assert not camera.is_in_field_of_view(point=side_edge)
-
-
-def test_a_point_behind_tracys_camera_lies_outside_its_field_of_view(
-    tracy: Tracy,
-) -> None:
-    """
-    A point behind the optical frame is never in view.
-    """
-    camera = tracy.get_default_camera()
-    behind = tracy._world.transform(
-        Point3(0.0, 0.0, -0.5, reference_frame=camera.root), tracy._world.root
-    )
-
-    assert not camera.is_in_field_of_view(point=behind)
-
-
-def test_a_point_nearer_than_its_range_lies_outside_tracys_cameras_field_of_view(
-    tracy: Tracy,
-) -> None:
-    """
-    A point nearer than the camera's minimum distance is not in view.
-    """
-    camera = tracy.get_default_camera()
-    too_near = Point3(
-        0.0,
-        0.0,
-        camera.camera_range.minimum_distance / 2,
-        reference_frame=camera.root,
-    )
-
-    assert not camera.is_in_field_of_view(point=too_near)
+    assert camera.is_in_field_of_view(point=point_in_view(tracy, camera)) == seen

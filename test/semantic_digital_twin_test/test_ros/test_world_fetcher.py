@@ -390,6 +390,8 @@ def test_a_world_service_that_never_answers_fails_the_fetch_in_time(rclpy_node):
     silent.destroy_node()
 
     assert took < 4.0
+
+
 # %% finding a world fetcher service
 
 

@@ -227,12 +227,12 @@ class HasFingers(
     # %% reaching and reading back a grasp
 
     def tool_frame_goal_for_grasp(self, grasp_pose: Pose) -> Pose:
-        """Express a grasp frame as the goal that puts
-        :attr:`tool_P_grasp_when_closed` on it.
+        """
+        Express a grasp frame as the goal that puts :attr:`tool_P_grasp_when_closed` on
+        it.
 
         :param grasp_pose: The grasp frame to meet.
-        :return: The pose the tool frame has to reach, in
-            ``grasp_pose``'s frame.
+        :return: The pose the tool frame has to reach, in ``grasp_pose``'s frame.
         """
         return self.tool_frame_goal_for_point(self.tool_P_grasp_when_closed, grasp_pose)
 
