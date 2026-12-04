@@ -17,9 +17,9 @@ from typing_extensions import Self
 from krrood.patterns.classproperty import classproperty
 
 from krrood_spatial_math.spatial_types import (
-    Point3,
-    Pose,
-    Vector3,
+    Point3Dimensional,
+    Pose3Dimensional,
+    Vector3Dimensional,
 )
 from semantic_digital_twin.adapters.urdf import URDFParser
 from semantic_digital_twin.datastructures.definitions import GripperState
@@ -66,8 +66,10 @@ class FingerOfTheHand(Finger, ABC):
     ) -> Self:
         world = robot_root._world
         return cls(
-            root=world.get_body_in_branch_by_name(robot_root, "palm"),
-            tip=world.get_body_in_branch_by_name(robot_root, cls.tip_link_name),
+            root=world.get_body_in_branch_by_name(branch_root=robot_root, name="palm"),
+            tip=world.get_body_in_branch_by_name(
+                branch_root=robot_root, name=cls.tip_link_name
+            ),
         )
 
     def setup_hardware_interfaces(self) -> None:
@@ -121,12 +123,12 @@ class ThreeFingeredHand(
     """
 
     @property
-    def approach_axis(self) -> Vector3:
-        return Vector3.Z(reference_frame=self.tool_frame)
+    def approach_axis(self) -> Vector3Dimensional:
+        return Vector3Dimensional.Z(reference_frame=self.tool_frame)
 
     @property
-    def closing_axis(self) -> Vector3:
-        return Vector3.X(reference_frame=self.tool_frame)
+    def closing_axis(self) -> Vector3Dimensional:
+        return Vector3Dimensional.X(reference_frame=self.tool_frame)
 
     @classmethod
     def setup_default_configuration_in_world_below_robot_root(
@@ -134,8 +136,10 @@ class ThreeFingeredHand(
     ) -> Self:
         world = robot_root._world
         return cls(
-            root=world.get_body_in_branch_by_name(robot_root, "palm"),
-            tool_frame=world.get_body_in_branch_by_name(robot_root, "tool_frame"),
+            root=world.get_body_in_branch_by_name(branch_root=robot_root, name="palm"),
+            tool_frame=world.get_body_in_branch_by_name(
+                branch_root=robot_root, name="tool_frame"
+            ),
         )
 
     def setup_hardware_interfaces(self) -> None:
@@ -145,12 +149,12 @@ class ThreeFingeredHand(
         thumb, index, middle = self.active_connections
         return [
             JointState.from_mapping(
-                name=PrefixedName("open", prefix=self.name.name),
+                name=PrefixedName(name="open", prefix=self.name.name),
                 mapping={thumb: 0.0, index: 0.0, middle: 0.0},
                 state_type=GripperState.OPEN,
             ),
             JointState.from_mapping(
-                name=PrefixedName("close", prefix=self.name.name),
+                name=PrefixedName(name="close", prefix=self.name.name),
                 mapping={thumb: 0.8, index: -0.4, middle: -0.4},
                 state_type=GripperState.CLOSE,
             ),
@@ -182,8 +186,10 @@ class HandOnItsOwn(AbstractRobot, HasEndEffector[ThreeFingeredHand]):
 
 @pytest.fixture
 def hand() -> ThreeFingeredHand:
-    world = URDFParser.from_file(HandOnItsOwn.get_ros_file_path()).create_world()
-    return HandOnItsOwn.from_world(world).end_effector
+    world = URDFParser.from_file(
+        file_path=HandOnItsOwn.get_ros_file_path()
+    ).create_world()
+    return HandOnItsOwn.from_world(world=world).end_effector
 
 
 # %% where the hand holds an object
@@ -193,7 +199,9 @@ def tool_P_link_origin(hand: ThreeFingeredHand, link: Body) -> np.ndarray:
     """
     :return: Where a link's origin lies in the hand's tool frame, as the hand stands.
     """
-    return hand._world.compute_forward_kinematics_np(hand.tool_frame, link)[:3, 3]
+    return hand._world.compute_forward_kinematics_np(root=hand.tool_frame, tip=link)[
+        :3, 3
+    ]
 
 
 def test_a_hand_holds_an_object_midway_between_its_thumb_and_its_other_fingers(
@@ -205,7 +213,9 @@ def test_a_hand_holds_an_object_midway_between_its_thumb_and_its_other_fingers(
     """
     world = hand._world
     with world.reset_state_context():
-        hand.get_joint_state_by_type(GripperState.CLOSE).apply_to(world)
+        hand.get_joint_state_by_type(state_type=GripperState.CLOSE).apply_to(
+            world=world
+        )
         thumb = tool_P_link_origin(hand, hand.thumb.tip)
         others = np.mean(
             [
@@ -225,10 +235,10 @@ def test_the_grasp_point_is_read_with_the_hand_closed_whatever_it_stands_in(
     hand: ThreeFingeredHand,
 ):
     world = hand._world
-    hand.get_joint_state_by_type(GripperState.OPEN).apply_to(world)
+    hand.get_joint_state_by_type(state_type=GripperState.OPEN).apply_to(world=world)
     standing_open = hand.tool_P_grasp_when_closed.to_np()
     del hand.tool_P_grasp_when_closed
-    hand.get_joint_state_by_type(GripperState.CLOSE).apply_to(world)
+    hand.get_joint_state_by_type(state_type=GripperState.CLOSE).apply_to(world=world)
 
     assert hand.tool_P_grasp_when_closed.to_np() == pytest.approx(standing_open)
 
@@ -240,18 +250,18 @@ def test_the_tool_frame_goal_puts_the_grasp_point_on_the_grasp(
     hand: ThreeFingeredHand,
 ):
     world = hand._world
-    grasp = Pose.from_xyz_rpy(
+    grasp = Pose3Dimensional.from_xyz_rpy(
         x=0.4, y=-0.1, z=0.3, roll=0.2, pitch=1.1, reference_frame=world.root
     )
 
     goal = hand.tool_frame_goal_for_grasp(grasp)
 
-    reached = goal.homogeneous_matrix @ Point3(
+    reached = goal.homogeneous_matrix @ Point3Dimensional(
         *hand.tool_P_grasp_when_closed.to_np()[:3], reference_frame=hand.tool_frame
     )
     assert reached.to_np()[:3] == pytest.approx(grasp.to_np()[:3, 3])
     assert goal.to_np()[:3, :3] == pytest.approx(
-        hand.tool_frame_goal(grasp).to_np()[:3, :3]
+        hand.tool_frame_goal(grasp_pose=grasp).to_np()[:3, :3]
     )
 
 
@@ -264,14 +274,14 @@ def test_a_held_body_is_read_back_at_the_grasp_it_was_taken_by(
     """
     world = hand._world
     held = Body(
-        name=PrefixedName("held"),
-        collision=ShapeCollection([Box(scale=Scale(0.03, 0.03, 0.03))]),
+        name=PrefixedName(name="held"),
+        collision=ShapeCollection(shapes=[Box(scale=Scale(x=0.03, y=0.03, z=0.03))]),
     )
-    body_T_grasp = Pose.from_xyz_rpy(x=0.01, z=0.015, pitch=np.pi / 2)
+    body_T_grasp = Pose3Dimensional.from_xyz_rpy(x=0.01, z=0.015, pitch=np.pi / 2)
     body_T_tool = hand.tool_frame_goal_for_grasp(body_T_grasp)
     with world.modify_world():
         world.add_connection(
-            FixedConnection(
+            connection=FixedConnection(
                 parent=hand.tool_frame,
                 child=held,
                 parent_T_connection_expression=body_T_tool.homogeneous_matrix.inverse(),

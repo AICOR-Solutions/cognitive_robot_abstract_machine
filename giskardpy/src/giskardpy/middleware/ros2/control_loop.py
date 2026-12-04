@@ -27,7 +27,6 @@ from giskardpy.middleware.ros2.world_updates import IncomingWorldUpdates
 from giskardpy.motion_control import MotionControl
 from semantic_digital_twin.world import World
 
-
 # %% halting a stalled cycle
 
 

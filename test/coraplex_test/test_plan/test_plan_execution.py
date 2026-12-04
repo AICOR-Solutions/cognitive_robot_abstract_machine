@@ -65,7 +65,10 @@ from semantic_digital_twin.robots.pr2 import PR2Joint
 from semantic_digital_twin.robots.stretch import Stretch
 from semantic_digital_twin.robots.tiago import Tiago
 from semantic_digital_twin.semantic_annotations.semantic_annotations import Milk
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix, Point3
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+    Point3Dimensional,
+)
 from semantic_digital_twin.specifications.robots import RobotSpecification
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.derivatives import Derivatives
@@ -145,7 +148,7 @@ def test_a_plan_that_fails_raises_motion_did_not_finish(pr2_apartment_context) -
 
 def test_preparing_a_plan_does_not_move_the_robot(pr2_apartment_context) -> None:
     world, robot_view, extensions = pr2_apartment_context
-    torso = world.get_degree_of_freedom_by_name(PR2Joint.TORSO_LIFT).id
+    torso = world.get_degree_of_freedom_by_name(name=PR2Joint.TORSO_LIFT).id
     position_before = world.state[torso].position
     executor = simulated_executor(extensions)
 
@@ -222,9 +225,11 @@ def executor_reaching_out_of_range(
         arm cannot close on.
     """
     world, robot_view, extensions = pr2_apartment_context
-    milk = world.get_semantic_annotations_by_type(Milk)[0]
-    milk.root.parent_connection.origin = HomogeneousTransformationMatrix.from_xyz_rpy(
-        2, 1.5, 50, reference_frame=milk.root.parent_connection.parent
+    milk = world.get_semantic_annotations_by_type(semantic_annotation_type=Milk)[0]
+    milk.root.parent_connection.origin = (
+        HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+            x=2, y=1.5, z=50, reference_frame=milk.root.parent_connection.parent
+        )
     )
     plan = ReachAction(
         grasp_candidate=GraspCandidate.from_body_origin(graspable=milk),
@@ -398,15 +403,17 @@ def _low_ceiling(world: World) -> SafetyEnvelope:
     :return: An envelope holding the PR2's right tool inside a box whose top lies 5 mm
         above it, which no lift of the torso stays inside.
     """
-    tool = world.get_kinematic_structure_entity_by_name("r_gripper_tool_frame")
-    position = world.compute_forward_kinematics_np(world.root, tool)[:3, 3]
+    tool = world.get_kinematic_structure_entity_by_name(name="r_gripper_tool_frame")
+    position = world.compute_forward_kinematics_np(root=world.root, tip=tool)[:3, 3]
     return SafetyEnvelope(
         constraints=[
             WorkspaceBox(
                 constraint="right tool workspace",
                 tool=tool,
-                minimum=Point3(*(position - 1.0), reference_frame=world.root),
-                maximum=Point3(
+                minimum=Point3Dimensional(
+                    *(position - 1.0), reference_frame=world.root
+                ),
+                maximum=Point3Dimensional(
                     *(position + [1.0, 1.0, 0.005]), reference_frame=world.root
                 ),
             )
@@ -541,15 +548,18 @@ def tiago_world_with_a_stretch(_tiago_world_setup) -> World:
     """
     world = deepcopy(_tiago_world_setup)
     RobotSpecification(
-        Stretch, localization_pose=HomogeneousTransformationMatrix.from_xyz_rpy(x=3)
-    ).spawn(world)
+        semantic_annotation_type=Stretch,
+        localization_pose=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(x=3),
+    ).spawn(world=world)
     return world
 
 
 def test_collision_avoidance_is_compiled_for_the_robot_performing_the_plan(
     tiago_world_with_a_stretch,
 ) -> None:
-    [tiago] = tiago_world_with_a_stretch.get_semantic_annotations_by_type(Tiago)
+    [tiago] = tiago_world_with_a_stretch.get_semantic_annotations_by_type(
+        semantic_annotation_type=Tiago
+    )
     plan = MoveTorsoAction(torso_state=TorsoState.HIGH)
     executor = simulated_executor(robot_extensions(tiago), collision_avoidance=True)
 
@@ -569,7 +579,9 @@ def test_collision_avoidance_is_compiled_for_the_robot_performing_the_plan(
 def test_a_plan_avoiding_collisions_succeeds_in_a_world_with_another_robot(
     tiago_world_with_a_stretch,
 ) -> None:
-    [tiago] = tiago_world_with_a_stretch.get_semantic_annotations_by_type(Tiago)
+    [tiago] = tiago_world_with_a_stretch.get_semantic_annotations_by_type(
+        semantic_annotation_type=Tiago
+    )
     plan = MoveTorsoAction(torso_state=TorsoState.HIGH)
     executor = simulated_executor(robot_extensions(tiago), collision_avoidance=True)
 

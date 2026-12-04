@@ -14,9 +14,9 @@ from typing_extensions import Self
 from giskardpy.qp.expression_templates import ExpressionTemplate
 from krrood.symbolic_math.symbolic_math import FloatVariable
 from krrood_spatial_math.spatial_types import (
-    HomogeneousTransformationMatrix,
-    Point3,
-    Vector3,
+    HomogeneousTransformationMatrix3Dimensional,
+    Point3Dimensional,
+    Vector3Dimensional,
 )
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.world_entity import (
@@ -48,13 +48,13 @@ class ForwardKinematicsSignature:
     The entity whose pose the forward kinematics is.
     """
 
-    inverted_transforms: tuple[HomogeneousTransformationMatrix, ...]
+    inverted_transforms: tuple[HomogeneousTransformationMatrix3Dimensional, ...]
     """
     The origin expression factors of the connections from :attr:`root` up to the common
     ancestor, which the forward kinematics inverts.
     """
 
-    transforms: tuple[HomogeneousTransformationMatrix, ...]
+    transforms: tuple[HomogeneousTransformationMatrix3Dimensional, ...]
     """
     The origin expression factors of the connections from the common ancestor down to
     :attr:`tip`.
@@ -75,7 +75,9 @@ class ForwardKinematicsSignature:
         :return: The signature of the forward kinematics from `root` to `tip` as `world`
             is now.
         """
-        root_chain, tip_chain = world.compute_split_chain_of_connections(root, tip)
+        root_chain, tip_chain = world.compute_split_chain_of_connections(
+            root=root, tip=tip
+        )
         return cls(
             root=root,
             tip=tip,
@@ -186,7 +188,7 @@ class SelfCollisionConstraintTemplates:
                 return template
         template = self._create_template(
             group_b_T_group_a=world.compose_forward_kinematics_expression(
-                root_of_group_b, root_of_group_a
+                root=root_of_group_b, tip=root_of_group_a
             )
         )
         with self._lock:
@@ -197,16 +199,20 @@ class SelfCollisionConstraintTemplates:
 
     @classmethod
     def _create_template(
-        cls, *, group_b_T_group_a: HomogeneousTransformationMatrix
+        cls, *, group_b_T_group_a: HomogeneousTransformationMatrix3Dimensional
     ) -> ExpressionTemplate:
         """
         :param group_b_T_group_a: The forward kinematics between the roots of the groups.
         :return: The template :meth:`get_template` returns.
         """
-        group_a_P_point_on_a = Point3.create_with_variables(name="group_a_P_point_on_a")
-        group_b_P_point_on_b = Point3.create_with_variables(name="group_b_P_point_on_b")
-        group_b_V_contact_normal = Vector3.create_with_variables(
-            "group_b_V_contact_normal"
+        group_a_P_point_on_a = Point3Dimensional.create_with_variables(
+            name="group_a_P_point_on_a"
+        )
+        group_b_P_point_on_b = Point3Dimensional.create_with_variables(
+            name="group_b_P_point_on_b"
+        )
+        group_b_V_contact_normal = Vector3Dimensional.create_with_variables(
+            name="group_b_V_contact_normal"
         )
         group_b_P_point_on_a = group_b_T_group_a @ group_a_P_point_on_a
         group_b_V_point_on_b_to_point_on_a = group_b_P_point_on_a - group_b_P_point_on_b
@@ -222,9 +228,9 @@ class SelfCollisionConstraintTemplates:
     @staticmethod
     def contact_variables(
         *,
-        group_a_P_point_on_a: Point3,
-        group_b_P_point_on_b: Point3,
-        group_b_V_contact_normal: Vector3,
+        group_a_P_point_on_a: Point3Dimensional,
+        group_b_P_point_on_b: Point3Dimensional,
+        group_b_V_contact_normal: Vector3Dimensional,
     ) -> list[FloatVariable]:
         """
         :param group_a_P_point_on_a: The closest point on the first group, relative to

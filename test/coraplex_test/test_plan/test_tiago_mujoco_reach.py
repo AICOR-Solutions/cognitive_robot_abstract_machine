@@ -15,7 +15,7 @@ from coraplex.robot_plans.actions.core.robot_body import (
     MoveManipulatorAction,
     MoveTorsoAction,
 )
-from krrood_spatial_math.spatial_types import Pose
+from krrood_spatial_math.spatial_types import Pose3Dimensional
 from semantic_digital_twin.datastructures.definitions import (
     StaticJointState,
     TorsoState,
@@ -42,10 +42,14 @@ def reaches_pointing_down(side: str, x: float, y: float, z: float) -> bool:
     """
     world = World()
     with world.modify_world():
-        world.add_kinematic_structure_entity(Body(name=PrefixedName("floor")))
-    robot = RobotSpecification(TiagoMujoco).spawn(world)
+        world.add_kinematic_structure_entity(
+            kinematic_structure_entity=Body(name=PrefixedName(name="floor"))
+        )
+    robot = RobotSpecification(semantic_annotation_type=TiagoMujoco).spawn(world=world)
     for parked in robot.all_arms:
-        parked.get_joint_state_by_type(StaticJointState.PARK).apply_to(world)
+        parked.get_joint_state_by_type(state_type=StaticJointState.PARK).apply_to(
+            world=world
+        )
     validation = PlanValidation(
         world=world,
         extensions=[RobotAccess(robot=robot)],
@@ -53,10 +57,12 @@ def reaches_pointing_down(side: str, x: float, y: float, z: float) -> bool:
         collision_avoidance=True,
     )
     copy = validation.copied_world
-    robot = copy.rebind_world_entities(robot)
+    robot = copy.rebind_world_entities(obj=robot)
     [arm] = [arm for arm in robot.all_arms if side in type(arm).__name__]
     validation.check(step=MoveTorsoAction(torso_state=TorsoState.HIGH))
-    goal = Pose.from_xyz_rpy(x, y, z, 0, math.pi / 2, 0, reference_frame=copy.root)
+    goal = Pose3Dimensional.from_xyz_rpy(
+        x=x, y=y, z=z, roll=0, pitch=math.pi / 2, yaw=0, reference_frame=copy.root
+    )
     check = validation.check(step=MoveManipulatorAction(arm=arm, goal_pose=goal))
     return check.verdict is ValidationVerdict.VALID
 

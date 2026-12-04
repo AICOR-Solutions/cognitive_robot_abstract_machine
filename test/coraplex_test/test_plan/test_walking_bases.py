@@ -29,7 +29,7 @@ from cramph.statechart import Statechart
 from giskardpy.motion_statechart.tasks.drive_tasks import WalkingBaseGoal
 from giskardpy.motion_statechart.tasks.balance_tasks import CenterOfMassOverTheFeet
 from giskardpy.motion_statechart.tasks.cartesian_tasks import HoldPose
-from krrood_spatial_math.spatial_types import Pose2D
+from krrood_spatial_math.spatial_types_2_dimensional import Pose2Dimensional
 from semantic_digital_twin.adapters.multi_sim import MujocoSim
 from semantic_digital_twin.robots.robot_parts import AbstractRobot
 from semantic_digital_twin.robots.walking import PhysicalBaseMode
@@ -49,7 +49,9 @@ from ...dataset.robots_on_legs import (
 @pytest.fixture
 def robot_on_a_leg() -> RobotOnALeg:
     world = robot_on_a_leg_drive()._world
-    [robot] = world.get_semantic_annotations_by_type(RobotOnALeg)
+    [robot] = world.get_semantic_annotations_by_type(
+        semantic_annotation_type=RobotOnALeg
+    )
     return robot
 
 
@@ -58,7 +60,9 @@ def navigation_of(robot: AbstractRobot, *extensions) -> NavigateAction:
     :return: A navigation of `robot` in a statechart whose context has `extensions`.
     """
     world = robot._world
-    action = NavigateAction(planar_goal_pose=Pose2D(reference_frame=world.root))
+    action = NavigateAction(
+        planar_goal_pose=Pose2Dimensional(reference_frame=world.root)
+    )
     context = StatechartContext.with_extensions(
         world=world, extensions=[RobotAccess(robot=robot), *extensions]
     )

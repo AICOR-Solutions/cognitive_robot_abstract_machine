@@ -27,7 +27,7 @@ from giskardpy.motion_statechart.weights import DefaultWeights, VelocityScale
 from krrood.patterns.classproperty import classproperty
 from krrood.symbolic_math.symbolic_math import Scalar
 from krrood.patterns.called_positionally import called_positionally
-from krrood_spatial_math.spatial_types import Point3
+from krrood_spatial_math.spatial_types import Point3Dimensional
 from semantic_digital_twin.world_description.connections import (
     ActiveConnection1DOF,
     ScrewAxisConnection,
@@ -71,12 +71,12 @@ class ToolOutsideWorkspace(SafetyMonitor):
     The body that is to stay inside the box.
     """
 
-    minimum: Point3
+    minimum: Point3Dimensional
     """
     The box's corner of the smallest coordinates.
     """
 
-    maximum: Point3
+    maximum: Point3Dimensional
     """
     The box's corner of the largest coordinates, in the frame of :attr:`minimum`.
     """
@@ -87,7 +87,7 @@ class ToolOutsideWorkspace(SafetyMonitor):
         :meth:`MotionStatechartNode.build_artifacts`.
         """
         box_P_tool = self.context.world.compose_forward_kinematics_expression(
-            self.minimum.reference_frame, self.tool
+            root=self.minimum.reference_frame, tip=self.tool
         ).position
         return NodeArtifacts(
             observation=sm.logic_or(
@@ -103,7 +103,7 @@ class ToolOutsideWorkspace(SafetyMonitor):
 
     def describe_violation(self) -> str:
         box_P_tool = self.context.world.compute_forward_kinematics_np(
-            self.minimum.reference_frame, self.tool
+            root=self.minimum.reference_frame, tip=self.tool
         )[:3, 3]
         minimum = self.minimum.to_np()[:3]
         maximum = self.maximum.to_np()[:3]
@@ -249,7 +249,7 @@ class ToolVelocityExceeded(SafetyMonitor, HasRootLinkParameter):
         :attr:`speed_limit`, see :meth:`MotionStatechartNode.build_artifacts`.
         """
         root_P_tool = self.context.world.compose_forward_kinematics_expression(
-            self.root_link, self.tool
+            root=self.root_link, tip=self.tool
         ).position
         degrees_of_freedom = self.context.world.active_degrees_of_freedom
         tool_velocity = sm.Vector(
@@ -361,7 +361,7 @@ class ToolSpeedLimit(Task, HasRootLinkParameter):
         """
         artifacts = MotionNodeArtifacts()
         root_P_tool = self.context.world.compose_forward_kinematics_expression(
-            self.root_link, self.tool
+            root=self.root_link, tip=self.tool
         ).position
         axis_velocity = self.speed_limit / np.sqrt(3.0)
         for axis, coordinate in zip(
@@ -419,12 +419,12 @@ class WorkspaceBox(SafetyConstraint):
     The body that is to stay inside the box.
     """
 
-    minimum: Point3
+    minimum: Point3Dimensional
     """
     The box's corner of the smallest coordinates.
     """
 
-    maximum: Point3
+    maximum: Point3Dimensional
     """
     The box's corner of the largest coordinates, in the frame of :attr:`minimum`.
     """

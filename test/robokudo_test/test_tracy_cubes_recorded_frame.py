@@ -15,7 +15,10 @@ import numpy as np
 import pytest
 import yaml
 
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix, Point2
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+)
+from krrood_spatial_math.spatial_types_2_dimensional import Point2Dimensional
 from robokudo.annotators.collection_reader import CollectionReaderAnnotator
 from robokudo.descriptors.analysis_engines.tracy_cubes import (
     AnalysisEngine,
@@ -89,7 +92,9 @@ class RecordedCamera:
             image_resolution=CameraResolution(width=self.width, height=self.height),
             focal_length_x=self.focal_length_x,
             focal_length_y=self.focal_length_y,
-            principal_point=Point2(x=self.principal_point_x, y=self.principal_point_y),
+            principal_point=Point2Dimensional(
+                x=self.principal_point_x, y=self.principal_point_y
+            ),
         )
         camera_body = Body(name=PrefixedName(name="camera_color_optical_frame"))
         x, y, z = self.camera_position_in_world
@@ -99,8 +104,8 @@ class RecordedCamera:
                 name=PrefixedName(name="camera"), root=camera_body, camera_model=model
             ),
             effective_camera_model=model,
-            world_T_camera=HomogeneousTransformationMatrix(
-                data=HomogeneousTransformationMatrix.from_xyz_quaternion(
+            world_T_camera=HomogeneousTransformationMatrix3Dimensional(
+                data=HomogeneousTransformationMatrix3Dimensional.from_xyz_quaternion(
                     pos_x=x,
                     pos_y=y,
                     pos_z=z,

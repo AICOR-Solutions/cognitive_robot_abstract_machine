@@ -23,7 +23,9 @@ from rclpy.executors import SingleThreadedExecutor
 
 import robokudo.pipeline
 import robokudo.utils.tree_execution
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+)
 from robokudo.annotators.cluster_color import Color as SemanticColorName
 from robokudo.behaviours.clear_annotator_outputs import ClearAnnotatorOutputs
 from robokudo.annotators.core import BaseAnnotator
@@ -151,9 +153,11 @@ def build_cube_scene(seed: int) -> CubeScene:
     :return: Tracy with three cubes at random poses in a world of its own.
     """
     world = URDFParser.from_file(file_path=Tracy.get_ros_file_path()).create_world()
-    tracy = Tracy.from_world(world)
+    tracy = Tracy.from_world(world=world)
     for arm in tracy.all_arms:
-        arm.get_joint_state_by_type(StaticJointState.PARK).apply_to(world)
+        arm.get_joint_state_by_type(state_type=StaticJointState.PARK).apply_to(
+            world=world
+        )
     world.notify_state_change()
     scene = CubeScene(
         world=world,
@@ -162,24 +166,28 @@ def build_cube_scene(seed: int) -> CubeScene:
     )
     for cube in scene.cubes:
         body = Body(
-            name=PrefixedName(f"{cube.color_name.name.lower()}_cube"),
+            name=PrefixedName(name=f"{cube.color_name.name.lower()}_cube"),
             visual=ShapeCollection(
-                [Box(scale=Scale(*[scene.edge_length] * 3), color=cube.color)]
+                shapes=[Box(scale=Scale(*[scene.edge_length] * 3), color=cube.color)]
             ),
-            collision=ShapeCollection([Box(scale=Scale(*[scene.edge_length] * 3))]),
+            collision=ShapeCollection(
+                shapes=[Box(scale=Scale(*[scene.edge_length] * 3))]
+            ),
         )
         with world.modify_world():
             world.add_connection(
-                Connection6DoF.create_with_dofs(
+                connection=Connection6DoF.create_with_dofs(
                     world=world, parent=world.root, child=body
                 )
             )
-        body.parent_connection.origin = HomogeneousTransformationMatrix.from_xyz_rpy(
-            x=cube.x,
-            y=cube.y,
-            z=scene.table_height + scene.edge_length / 2,
-            yaw=cube.yaw,
-            reference_frame=world.root,
+        body.parent_connection.origin = (
+            HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+                x=cube.x,
+                y=cube.y,
+                z=scene.table_height + scene.edge_length / 2,
+                yaw=cube.yaw,
+                reference_frame=world.root,
+            )
         )
     return scene
 
@@ -370,7 +378,7 @@ def test_a_query_is_answered_with_the_cubes_in_the_world_frame(
         ]
         [pose] = match.pose
         frame = cube_scene.world.get_kinematic_structure_entity_by_name(
-            pose.header.frame_id
+            name=pose.header.frame_id
         )
         assert frame is cube_scene.world.root
         position = pose.pose.position

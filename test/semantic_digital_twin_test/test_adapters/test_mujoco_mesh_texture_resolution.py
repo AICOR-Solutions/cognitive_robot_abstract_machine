@@ -16,14 +16,16 @@ from trimesh.visual.material import PBRMaterial
 from semantic_digital_twin.adapters.multi_sim import MujocoMeshConverter
 
 
-@dataclass
+@dataclass(kw_only=True)
 class FakeMaterial:
     """
     Mimics a trimesh ``TextureVisuals.material``.
     """
 
     name: str
-    """The material's name, sometimes itself a texture file path."""
+    """
+    The material's name, sometimes itself a texture file path.
+    """
 
     image: PIL.Image.Image
     """
@@ -37,7 +39,7 @@ def test_resolves_texture_from_material_name_when_it_is_a_real_file(tmp_path):
     material = FakeMaterial(name=str(texture_file), image=PIL.Image.new("RGB", (1, 1)))
 
     assert MujocoMeshConverter._resolve_texture_file_path(
-        material, str(tmp_path)
+        material=material, mesh_directory=str(tmp_path)
     ) == str(texture_file)
 
 
@@ -49,7 +51,7 @@ def test_resolves_texture_from_image_filename_when_material_name_is_not_a_file(
     material = FakeMaterial(name="material_0", image=PIL.Image.open(texture_file))
 
     assert MujocoMeshConverter._resolve_texture_file_path(
-        material, str(tmp_path)
+        material=material, mesh_directory=str(tmp_path)
     ) == str(texture_file)
 
 
@@ -61,7 +63,7 @@ def test_resolves_texture_from_image_info_file_path(tmp_path):
     material = FakeMaterial(name="material_0", image=image)
 
     assert MujocoMeshConverter._resolve_texture_file_path(
-        material, str(tmp_path)
+        material=material, mesh_directory=str(tmp_path)
     ) == str(texture_file)
 
 
@@ -71,7 +73,10 @@ def test_returns_none_for_a_programmatically_generated_texture_with_no_backing_f
     material = FakeMaterial(name="material_0", image=PIL.Image.new("RGB", (1, 1)))
 
     assert (
-        MujocoMeshConverter._resolve_texture_file_path(material, str(tmp_path)) is None
+        MujocoMeshConverter._resolve_texture_file_path(
+            material=material, mesh_directory=str(tmp_path)
+        )
+        is None
     )
 
 
@@ -91,7 +96,7 @@ def test_resolves_texture_named_relative_to_its_mesh(tmp_path):
     material = FakeMaterial(name="material_0", image=image)
 
     assert MujocoMeshConverter._resolve_texture_file_path(
-        material, str(tmp_path)
+        material=material, mesh_directory=str(tmp_path)
     ) == str(texture_file)
 
 
@@ -107,7 +112,7 @@ def test_resolves_the_base_colour_texture_of_a_physically_based_material(tmp_pat
     )
 
     assert MujocoMeshConverter._resolve_texture_file_path(
-        material, str(tmp_path)
+        material=material, mesh_directory=str(tmp_path)
     ) == str(texture_file)
 
 
@@ -115,5 +120,8 @@ def test_returns_none_for_a_physically_based_material_without_a_texture(tmp_path
     material = PBRMaterial(name="material_0", baseColorFactor=[255, 0, 0, 255])
 
     assert (
-        MujocoMeshConverter._resolve_texture_file_path(material, str(tmp_path)) is None
+        MujocoMeshConverter._resolve_texture_file_path(
+            material=material, mesh_directory=str(tmp_path)
+        )
+        is None
     )

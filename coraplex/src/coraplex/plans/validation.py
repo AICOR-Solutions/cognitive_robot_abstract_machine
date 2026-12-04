@@ -293,7 +293,7 @@ class PlanValidation:
             context=StatechartContext.with_extensions(
                 world=self.copied_world,
                 extensions=[
-                    self.copied_world.rebind_world_entities(extension)
+                    self.copied_world.rebind_world_entities(obj=extension)
                     for extension in self.extensions
                 ],
             ),

@@ -31,9 +31,9 @@ from giskardpy.motion_statechart.tasks.cartesian_tasks import (
 from giskardpy.motion_statechart.tasks.pointing import Pointing
 from krrood_spatial_math.spatial_types import (
     AxisAngle,
-    HomogeneousTransformationMatrix,
-    Point3,
-    Vector3,
+    HomogeneousTransformationMatrix3Dimensional,
+    Point3Dimensional,
+    Vector3Dimensional,
     RotationMatrix,
 )
 from semantic_digital_twin.datastructures.prefixed_name import PrefixedName
@@ -69,10 +69,12 @@ def test_position_reached(pr2_world_state_reset: World):
     A position monitor observes true once the gripper is driven to its goal point.
     """
     tip = pr2_world_state_reset.get_kinematic_structure_entity_by_name(
-        "r_gripper_tool_frame"
+        name="r_gripper_tool_frame"
     )
-    root = pr2_world_state_reset.get_kinematic_structure_entity_by_name("odom_combined")
-    goal_point = Point3(0.6, -0.3, 1.0, reference_frame=root)
+    root = pr2_world_state_reset.get_kinematic_structure_entity_by_name(
+        name="odom_combined"
+    )
+    goal_point = Point3Dimensional(0.6, -0.3, 1.0, reference_frame=root)
 
     executor = _create_executor(pr2_world_state_reset)
     statechart = Statechart(context=executor.context)
@@ -105,9 +107,13 @@ def test_position_reached_binding_policies(
     The monitor captures the same goal with the same policy and serves as the success
     condition, so the motion only ends once the monitor detects the goal was reached.
     """
-    tip = pr2_world_state_reset.get_kinematic_structure_entity_by_name("base_footprint")
-    root = pr2_world_state_reset.get_kinematic_structure_entity_by_name("odom_combined")
-    goal_point = Point3(0.2, 0, 0, reference_frame=tip)
+    tip = pr2_world_state_reset.get_kinematic_structure_entity_by_name(
+        name="base_footprint"
+    )
+    root = pr2_world_state_reset.get_kinematic_structure_entity_by_name(
+        name="odom_combined"
+    )
+    goal_point = Point3Dimensional(0.2, 0, 0, reference_frame=tip)
 
     executor = _create_executor(pr2_world_state_reset)
     statechart = Statechart(context=executor.context)
@@ -135,11 +141,13 @@ def test_orientation_reached(pr2_world_state_reset: World):
     orientation.
     """
     tip = pr2_world_state_reset.get_kinematic_structure_entity_by_name(
-        "r_gripper_tool_frame"
+        name="r_gripper_tool_frame"
     )
-    root = pr2_world_state_reset.get_kinematic_structure_entity_by_name("odom_combined")
+    root = pr2_world_state_reset.get_kinematic_structure_entity_by_name(
+        name="odom_combined"
+    )
     goal_orientation = RotationMatrix.from_axis_angle(
-        AxisAngle(Vector3.Z(reference_frame=root), 0.3)
+        axis_angle=AxisAngle(Vector3Dimensional.Z(reference_frame=root), 0.3)
     )
     goal_orientation.reference_frame = root
 
@@ -168,10 +176,12 @@ def test_pose_reached(pr2_world_state_reset: World):
     orientation of its goal.
     """
     tip = pr2_world_state_reset.get_kinematic_structure_entity_by_name(
-        "r_gripper_tool_frame"
+        name="r_gripper_tool_frame"
     )
-    root = pr2_world_state_reset.get_kinematic_structure_entity_by_name("odom_combined")
-    goal_pose = HomogeneousTransformationMatrix.from_xyz_rpy(
+    root = pr2_world_state_reset.get_kinematic_structure_entity_by_name(
+        name="odom_combined"
+    )
+    goal_pose = HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
         x=0.6, y=-0.3, z=1.0, reference_frame=root
     )
 
@@ -199,11 +209,13 @@ def test_pointing_at(pr2_world_state_reset: World):
     point.
     """
     tip = pr2_world_state_reset.get_kinematic_structure_entity_by_name(
-        "r_gripper_tool_frame"
+        name="r_gripper_tool_frame"
     )
-    root = pr2_world_state_reset.get_kinematic_structure_entity_by_name("odom_combined")
-    goal_point = Point3(2, 0, 0, reference_frame=root)
-    pointing_axis = Vector3.X(reference_frame=tip)
+    root = pr2_world_state_reset.get_kinematic_structure_entity_by_name(
+        name="odom_combined"
+    )
+    goal_point = Point3Dimensional(2, 0, 0, reference_frame=root)
+    pointing_axis = Vector3Dimensional.X(reference_frame=tip)
 
     executor = _create_executor(pr2_world_state_reset)
     statechart = Statechart(context=executor.context)
@@ -231,11 +243,13 @@ def test_vectors_aligned(pr2_world_state_reset: World):
     reference normal.
     """
     tip = pr2_world_state_reset.get_kinematic_structure_entity_by_name(
-        "r_gripper_tool_frame"
+        name="r_gripper_tool_frame"
     )
-    root = pr2_world_state_reset.get_kinematic_structure_entity_by_name("odom_combined")
-    reference_normal = Vector3.X(reference_frame=root)
-    tip_normal = Vector3.X(reference_frame=tip)
+    root = pr2_world_state_reset.get_kinematic_structure_entity_by_name(
+        name="odom_combined"
+    )
+    reference_normal = Vector3Dimensional.X(reference_frame=root)
+    tip_normal = Vector3Dimensional.X(reference_frame=tip)
 
     executor = _create_executor(pr2_world_state_reset)
     statechart = Statechart(context=executor.context)
@@ -262,11 +276,13 @@ def test_distance_to_line(pr2_world_state_reset: World):
     A line monitor observes true once the gripper is on the segment it watches.
     """
     tip = pr2_world_state_reset.get_kinematic_structure_entity_by_name(
-        "r_gripper_tool_frame"
+        name="r_gripper_tool_frame"
     )
-    root = pr2_world_state_reset.get_kinematic_structure_entity_by_name("odom_combined")
-    center_point = Point3(0.6, -0.3, 1.0, reference_frame=root)
-    line_axis = Vector3.Y(reference_frame=root)
+    root = pr2_world_state_reset.get_kinematic_structure_entity_by_name(
+        name="odom_combined"
+    )
+    center_point = Point3Dimensional(0.6, -0.3, 1.0, reference_frame=root)
+    line_axis = Vector3Dimensional.Y(reference_frame=root)
 
     executor = _create_executor(pr2_world_state_reset)
     statechart = Statechart(context=executor.context)
@@ -296,27 +312,29 @@ def camera_and_target(pr2_world_copy: World) -> tuple[Camera, Body]:
     :return: The PR2's camera and a free body to put somewhere in its view.
     """
     world = pr2_world_copy
-    target = Body(name=PrefixedName("target"))
+    target = Body(name=PrefixedName(name="target"))
     with world.modify_world():
         world.add_connection(
-            Connection6DoF.create_with_dofs(
+            connection=Connection6DoF.create_with_dofs(
                 world=world, parent=world.root, child=target
             )
         )
-    [camera] = world.get_semantic_annotations_by_type(Camera)
+    [camera] = world.get_semantic_annotations_by_type(semantic_annotation_type=Camera)
     return camera, target
 
 
-def _observe_at(monitor: InFieldOfView, camera_P_target: Point3) -> float:
+def _observe_at(monitor: InFieldOfView, camera_P_target: Point3Dimensional) -> float:
     """
     Put the target of `monitor` at a point of its camera and let it observe it.
 
     :return: What `monitor` observes then.
     """
     world = monitor.camera._world
-    root_P_target = world.transform(camera_P_target, world.root)
+    root_P_target = world.transform(
+        spatial_object=camera_P_target, target_frame=world.root
+    )
     monitor.target.parent_connection.origin = (
-        HomogeneousTransformationMatrix.from_xyz_rpy(
+        HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
             x=root_P_target.x,
             y=root_P_target.y,
             z=root_P_target.z,
@@ -337,7 +355,7 @@ def _observe_at(monitor: InFieldOfView, camera_P_target: Point3) -> float:
 )
 def test_in_field_of_view_agrees_with_the_camera(camera_and_target, x, y, depth):
     camera, target = camera_and_target
-    point = Point3(x, y, depth, reference_frame=camera.root)
+    point = Point3Dimensional(x, y, depth, reference_frame=camera.root)
 
     observed = _observe_at(InFieldOfView(camera=camera, target=target), point)
 
@@ -351,7 +369,7 @@ def test_a_target_within_the_margin_of_an_edge_is_out_of_view(camera_and_target)
     camera, target = camera_and_target
     half_angle = camera.field_of_view.horizontal_angle / 2
     margin = 0.1
-    near_the_edge = Point3(
+    near_the_edge = Point3Dimensional(
         np.tan(half_angle - margin / 2), 0.0, 1.0, reference_frame=camera.root
     )
 
@@ -365,7 +383,7 @@ def test_a_target_within_the_margin_of_an_edge_is_out_of_view(camera_and_target)
 
 def test_out_of_field_of_view_observes_a_target_outside(camera_and_target):
     camera, target = camera_and_target
-    beside = Point3(2.0, 0.0, 1.0, reference_frame=camera.root)
+    beside = Point3Dimensional(2.0, 0.0, 1.0, reference_frame=camera.root)
 
     observed = _observe_at(OutOfFieldOfView(camera=camera, target=target), beside)
 

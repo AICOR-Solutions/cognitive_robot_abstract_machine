@@ -27,7 +27,7 @@ from giskardpy.motion_statechart.monitors.safety_monitors import (
 )
 from giskardpy.motion_statechart.tasks.cartesian_tasks import CartesianPosition
 from giskardpy.motion_statechart.tasks.joint_tasks import JointPositionList
-from krrood_spatial_math.spatial_types import Point3
+from krrood_spatial_math.spatial_types import Point3Dimensional
 from semantic_digital_twin.world_description.kinematic_chain import KinematicChain
 from semantic_digital_twin.datastructures.joint_state import JointState
 from semantic_digital_twin.world import World
@@ -47,14 +47,14 @@ def _tool(world: World) -> Body:
     """
     :return: The tool frame of the right arm of the PR2.
     """
-    return world.get_kinematic_structure_entity_by_name("r_gripper_tool_frame")
+    return world.get_kinematic_structure_entity_by_name(name="r_gripper_tool_frame")
 
 
 def _torso(world: World) -> ActiveConnection1DOF:
     """
     :return: The torso joint of the PR2, which lifts the tool straight up.
     """
-    return world.get_connection_by_name("torso_lift_joint")
+    return world.get_connection_by_name(name="torso_lift_joint")
 
 
 def _arm_joints(world: World) -> list[ActiveConnection1DOF]:
@@ -62,7 +62,7 @@ def _arm_joints(world: World) -> list[ActiveConnection1DOF]:
     :return: The joints of the right arm of the PR2 from the shoulder to the forearm.
     """
     return [
-        world.get_connection_by_name(name)
+        world.get_connection_by_name(name=name)
         for name in (
             "r_shoulder_pan_joint",
             "r_shoulder_lift_joint",
@@ -77,12 +77,14 @@ def _box_around_tool(world: World, half_size: float) -> WorkspaceBox:
     """
     :return: A box centred on where the tool is now, in the world's root frame.
     """
-    position = world.compute_forward_kinematics_np(world.root, _tool(world))[:3, 3]
+    position = world.compute_forward_kinematics_np(root=world.root, tip=_tool(world))[
+        :3, 3
+    ]
     return WorkspaceBox(
         constraint="right arm workspace",
         tool=_tool(world),
-        minimum=Point3(*(position - half_size), reference_frame=world.root),
-        maximum=Point3(*(position + half_size), reference_frame=world.root),
+        minimum=Point3Dimensional(*(position - half_size), reference_frame=world.root),
+        maximum=Point3Dimensional(*(position + half_size), reference_frame=world.root),
     )
 
 
@@ -94,8 +96,12 @@ def _shifted_box(box: WorkspaceBox, offset: np.ndarray) -> WorkspaceBox:
     return WorkspaceBox(
         constraint=box.constraint,
         tool=box.tool,
-        minimum=Point3(*(box.minimum.to_np()[:3] + offset), reference_frame=frame),
-        maximum=Point3(*(box.maximum.to_np()[:3] + offset), reference_frame=frame),
+        minimum=Point3Dimensional(
+            *(box.minimum.to_np()[:3] + offset), reference_frame=frame
+        ),
+        maximum=Point3Dimensional(
+            *(box.maximum.to_np()[:3] + offset), reference_frame=frame
+        ),
     )
 
 
@@ -307,7 +313,7 @@ def test_a_motion_leaving_the_box_is_cancelled_at_its_boundary(pr2_world_state_r
     world = pr2_world_state_reset
     box = _box_around_tool(world, 0.05)
     start = world.compute_forward_kinematics_np(world.root, box.tool)[:3, 3]
-    goal = Point3(*(start + [0.3, 0.0, 0.0]), reference_frame=world.root)
+    goal = Point3Dimensional(*(start + [0.3, 0.0, 0.0]), reference_frame=world.root)
     reach = CartesianPosition(
         kinematic_chain=KinematicChain(root=world.root, tip=box.tool), goal_point=goal
     )
@@ -329,7 +335,7 @@ def test_a_motion_is_held_below_its_tools_velocity_limit(pr2_world_state_reset):
     world = pr2_world_state_reset
     tool = _tool(world)
     start = world.compute_forward_kinematics_np(world.root, tool)[:3, 3]
-    goal = Point3(*(start + [0.3, 0.0, 0.0]), reference_frame=world.root)
+    goal = Point3Dimensional(*(start + [0.3, 0.0, 0.0]), reference_frame=world.root)
     limit = MaximumToolVelocity(
         constraint="right tool velocity",
         reference_frame=world.root,
@@ -368,7 +374,7 @@ def test_a_motion_at_its_joints_velocity_limits_is_not_cancelled(
             goal[joint] = position + 0.9 * (lower - position)
     limit = MaximumJointVelocity(constraint="arm velocity", connections=joints)
     reach = JointPositionList(
-        goal_state=JointState.from_mapping(goal), cruise_velocity=100.0
+        goal_state=JointState.from_mapping(mapping=goal), cruise_velocity=100.0
     )
     executor, _ = _held_motion(world, reach, [limit])
 

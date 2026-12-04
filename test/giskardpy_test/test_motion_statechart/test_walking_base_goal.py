@@ -17,7 +17,7 @@ from giskardpy.motion_statechart.tasks.drive_tasks import (
     PacedBasePosition,
     PacedBaseTurnTowardsGoalPosition,
 )
-from krrood_spatial_math.spatial_types import Pose
+from krrood_spatial_math.spatial_types import Pose3Dimensional
 
 from ...dataset.robots_on_a_drive import RobotOnAnOmniDrive
 from ...dataset.robots_on_legs import (
@@ -32,13 +32,15 @@ from ...dataset.robots_on_legs import (
 @pytest.fixture
 def robot_on_a_leg() -> RobotOnALeg:
     world = robot_on_a_leg_drive()._world
-    [robot] = world.get_semantic_annotations_by_type(RobotOnALeg)
+    [robot] = world.get_semantic_annotations_by_type(
+        semantic_annotation_type=RobotOnALeg
+    )
     return robot
 
 
 def test_a_walking_goal_walks_at_the_pace_of_the_robots_controller(robot_on_a_leg):
-    target = Pose.from_xyz_rpy(
-        1, 2, 0, yaw=0.5, reference_frame=robot_on_a_leg._world.root
+    target = Pose3Dimensional.from_xyz_rpy(
+        x=1, y=2, z=0, yaw=0.5, reference_frame=robot_on_a_leg._world.root
     )
 
     goal = WalkingBaseGoal.moving_base_of(
@@ -53,7 +55,9 @@ def test_a_walking_goal_cannot_walk_a_base_that_does_not_walk(
     cylinder_bot_world,
 ):
     [robot] = cylinder_bot_world.get_semantic_annotations_by_type(RobotOnAnOmniDrive)
-    target = Pose.from_xyz_rpy(1, 2, 0, reference_frame=cylinder_bot_world.root)
+    target = Pose3Dimensional.from_xyz_rpy(
+        x=1, y=2, z=0, reference_frame=cylinder_bot_world.root
+    )
 
     with pytest.raises(RobotDoesNotWalkError) as raised:
         WalkingBaseGoal.moving_base_of(robot=robot, goal_pose=target, threshold=0.05)
@@ -62,8 +66,8 @@ def test_a_walking_goal_cannot_walk_a_base_that_does_not_walk(
 
 
 def test_a_walking_goal_turns_walks_and_turns_at_its_pace(robot_on_a_leg):
-    target = Pose.from_xyz_rpy(
-        1, 2, 0, yaw=0.5, reference_frame=robot_on_a_leg._world.root
+    target = Pose3Dimensional.from_xyz_rpy(
+        x=1, y=2, z=0, yaw=0.5, reference_frame=robot_on_a_leg._world.root
     )
     goal = WalkingBaseGoal.moving_base_of(
         robot=robot_on_a_leg, goal_pose=target, threshold=0.05

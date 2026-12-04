@@ -14,7 +14,10 @@ import pytest
 from py_trees.blackboard import Blackboard
 from py_trees.common import Status
 
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix, Point2
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+)
+from krrood_spatial_math.spatial_types_2_dimensional import Point2Dimensional
 from robokudo.annotators.cluster_color import ClusterColorAnnotator, Color
 from robokudo.annotators.color_cluster_extractor import ColorClusterExtractor
 from robokudo.annotators.core import BaseAnnotator
@@ -172,7 +175,9 @@ class Frame:
             image_resolution=CameraResolution(width=self.size, height=self.size),
             focal_length_x=200.0,
             focal_length_y=200.0,
-            principal_point=Point2(x=(self.size - 1) / 2, y=(self.size - 1) / 2),
+            principal_point=Point2Dimensional(
+                x=(self.size - 1) / 2, y=(self.size - 1) / 2
+            ),
         )
         camera_body = Body(name=PrefixedName(name="camera"))
         camera_observation = CameraObservation(
@@ -180,8 +185,10 @@ class Frame:
                 name=PrefixedName(name="camera"), root=camera_body, camera_model=model
             ),
             effective_camera_model=model,
-            world_T_camera=HomogeneousTransformationMatrix(
-                data=HomogeneousTransformationMatrix.from_xyz_quaternion(quat_w=1.0),
+            world_T_camera=HomogeneousTransformationMatrix3Dimensional(
+                data=HomogeneousTransformationMatrix3Dimensional.from_xyz_quaternion(
+                    quat_w=1.0
+                ),
                 reference_frame=Body(name=PrefixedName(name="world")),
                 child_frame=camera_body,
             ),

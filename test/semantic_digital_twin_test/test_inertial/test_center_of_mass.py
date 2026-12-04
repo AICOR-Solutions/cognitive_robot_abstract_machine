@@ -6,7 +6,10 @@ from __future__ import annotations
 
 import pytest
 
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix, Vector3
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+    Vector3Dimensional,
+)
 from semantic_digital_twin.datastructures.prefixed_name import PrefixedName
 from semantic_digital_twin.exceptions import WeightlessBranchError
 from semantic_digital_twin.world import World
@@ -27,12 +30,14 @@ def cube_of_water(name: str) -> Body:
     """
     :return: A body without inertial properties, a cube of 0.1 m, holding a litre.
     """
-    cube = Body(name=PrefixedName(name))
+    cube = Body(name=PrefixedName(name=name))
     cube.collision = ShapeCollection(
-        [
+        shapes=[
             Box(
-                origin=HomogeneousTransformationMatrix(reference_frame=cube),
-                scale=Scale(0.1, 0.1, 0.1),
+                origin=HomogeneousTransformationMatrix3Dimensional(
+                    reference_frame=cube
+                ),
+                scale=Scale(x=0.1, y=0.1, z=0.1),
             )
         ],
         reference_frame=cube,
@@ -47,16 +52,16 @@ def sliding_world() -> World:
     """
     world = World()
     with world.modify_world():
-        root = Body(name=PrefixedName("root"), inertial=Inertial(mass=1.0))
-        slide = DegreeOfFreedom(name=PrefixedName("slide"))
-        world.add_degree_of_freedom(slide)
+        root = Body(name=PrefixedName(name="root"), inertial=Inertial(mass=1.0))
+        slide = DegreeOfFreedom(name=PrefixedName(name="slide"))
+        world.add_degree_of_freedom(dof=slide)
         world.add_connection(
-            ScrewAxisConnection(
+            connection=ScrewAxisConnection(
                 parent=root,
                 child=cube_of_water("cube"),
                 raw_dof=slide,
                 screw_axis=ScrewAxisConnection.create_prismatic_screw_axis(
-                    axis=Vector3.X()
+                    axis=Vector3Dimensional.X()
                 ),
             )
         )
@@ -95,7 +100,7 @@ def test_a_body_attached_to_the_branch_is_weighed(sliding_world):
             FixedConnection(
                 parent=sliding_world.get_body_by_name("cube"),
                 child=cube_of_water("held"),
-                parent_T_connection_expression=HomogeneousTransformationMatrix.from_xyz_rpy(
+                parent_T_connection_expression=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
                     x=1.5
                 ),
             )
@@ -111,8 +116,8 @@ def test_a_body_attached_to_the_branch_is_weighed(sliding_world):
 def test_a_branch_that_weighs_nothing_has_no_center_of_mass():
     world = World()
     with world.modify_world():
-        frame = Body(name=PrefixedName("frame"))
-        world.add_kinematic_structure_entity(frame)
+        frame = Body(name=PrefixedName(name="frame"))
+        world.add_kinematic_structure_entity(kinematic_structure_entity=frame)
 
     with pytest.raises(WeightlessBranchError):
         world.compose_center_of_mass_expression(

@@ -52,8 +52,18 @@ def slowly_braking_joint(tracy_context) -> Iterator[DegreeOfFreedom]:
     lower = deepcopy(degree_of_freedom.limits.lower)
     upper = deepcopy(degree_of_freedom.limits.upper)
     degree_of_freedom._overwrite_dof_limits(
-        new_lower_limits=DerivativeMap(None, None, -SLOW_BRAKING_ACCELERATION, None),
-        new_upper_limits=DerivativeMap(None, None, SLOW_BRAKING_ACCELERATION, None),
+        new_lower_limits=DerivativeMap(
+            position=None,
+            velocity=None,
+            acceleration=-SLOW_BRAKING_ACCELERATION,
+            jerk=None,
+        ),
+        new_upper_limits=DerivativeMap(
+            position=None,
+            velocity=None,
+            acceleration=SLOW_BRAKING_ACCELERATION,
+            jerk=None,
+        ),
     )
     yield degree_of_freedom
     degree_of_freedom.limits.lower = lower

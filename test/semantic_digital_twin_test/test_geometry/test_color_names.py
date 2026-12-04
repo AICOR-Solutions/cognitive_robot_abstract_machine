@@ -35,7 +35,10 @@ def test_every_name_covers_its_own_representative_color(color_name: ColorName):
 def test_a_shade_is_named_by_the_hue_it_is_nearest(
     red: float, green: float, blue: float, expected: ColorName
 ):
-    assert ColorName.from_color(color=Color.from_rgba(red, green, blue)) is expected
+    assert (
+        ColorName.from_color(color=Color.from_rgba(red=red, green=green, blue=blue))
+        is expected
+    )
 
 
 def test_a_hue_at_the_far_end_of_the_wheel_is_still_red():
@@ -72,7 +75,7 @@ def test_a_dim_color_without_a_hue_is_grey():
 
 def test_a_shape_collection_shows_the_colors_of_its_shapes():
     shapes = ShapeCollection(
-        [
+        shapes=[
             Box(color=ColorName.RED.representative_color),
             Box(color=ColorName.BLUE.representative_color),
         ]
@@ -90,17 +93,19 @@ def grey_cube() -> Body:
     :return: A grey cube free in a world of its own.
     """
     world = World()
-    root = Body(name=PrefixedName("root"))
+    root = Body(name=PrefixedName(name="root"))
     cube = Body(
-        name=PrefixedName("cube"),
+        name=PrefixedName(name="cube"),
         visual=ShapeCollection(
-            [Box(scale=Scale(0.05, 0.05, 0.05), color=Color.GREY())]
+            shapes=[Box(scale=Scale(x=0.05, y=0.05, z=0.05), color=Color.GREY())]
         ),
-        collision=ShapeCollection([Box(scale=Scale(0.05, 0.05, 0.05))]),
+        collision=ShapeCollection(shapes=[Box(scale=Scale(x=0.05, y=0.05, z=0.05))]),
     )
     with world.modify_world():
         world.add_connection(
-            Connection6DoF.create_with_dofs(world=world, parent=root, child=cube)
+            connection=Connection6DoF.create_with_dofs(
+                world=world, parent=root, child=cube
+            )
         )
     return cube
 

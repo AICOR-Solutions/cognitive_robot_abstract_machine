@@ -115,7 +115,7 @@ class QueryService:
                 analysis_engine_name=self.analysis_engine.name()
             )
         self._node = rclpy.create_node(PACKAGE_NAME)
-        ROSNodeRegistry().register(self._node)
+        ROSNodeRegistry().register(node=self._node)
         engine_tree = self.analysis_engine.implementation()
         for behaviour in engine_tree.iterate():
             if isinstance(behaviour, Pipeline):
@@ -191,7 +191,7 @@ class QueryService:
         query_server = Blackboard().get(BBIdentifier.QUERY_SERVER)
         Blackboard().unset(BBIdentifier.QUERY_SERVER)
         query_server.destroy_node()
-        ROSNodeRegistry().clear(self._node)
+        ROSNodeRegistry().clear(expected_node=self._node)
         self._node.destroy_node()
         self._node = None
         self._executor = None

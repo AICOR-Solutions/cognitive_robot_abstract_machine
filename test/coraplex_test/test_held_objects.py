@@ -12,7 +12,9 @@ from cramph.context import StatechartContext
 from cramph.data_types import ObservationStateValue
 from cramph.executor import StatechartExecutor
 from cramph.statechart import Statechart
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+)
 from semantic_digital_twin.datastructures.prefixed_name import PrefixedName
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.connections import Connection6DoF
@@ -27,14 +29,16 @@ def hand_and_cube() -> tuple[Body, Body]:
     :return: A free tool frame and a free cube at the origin of a world of their own.
     """
     world = World()
-    root = Body(name=PrefixedName("root"))
-    hand = Body(name=PrefixedName("tool_frame"))
-    cube = Body(name=PrefixedName("cube"))
+    root = Body(name=PrefixedName(name="root"))
+    hand = Body(name=PrefixedName(name="tool_frame"))
+    cube = Body(name=PrefixedName(name="cube"))
     with world.modify_world():
-        world.add_kinematic_structure_entity(root)
+        world.add_kinematic_structure_entity(kinematic_structure_entity=root)
         for body in (hand, cube):
             world.add_connection(
-                Connection6DoF.create_with_dofs(world=world, parent=root, child=body)
+                connection=Connection6DoF.create_with_dofs(
+                    world=world, parent=root, child=body
+                )
             )
     return hand, cube
 
@@ -43,8 +47,10 @@ def raise_by(body: Body, height: float) -> None:
     """
     Put a body at a height above the world's origin.
     """
-    body.parent_connection.origin = HomogeneousTransformationMatrix.from_xyz_rpy(
-        z=height, reference_frame=body._world.root
+    body.parent_connection.origin = (
+        HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+            z=height, reference_frame=body._world.root
+        )
     )
 
 

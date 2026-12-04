@@ -9,7 +9,9 @@ import numpy as np
 from py_trees.blackboard import Blackboard
 from py_trees.common import Status
 
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+)
 from robokudo.annotators.image_preprocessor import ImagePreprocessorAnnotator
 from robokudo.annotators.outputs import AnnotatorOutputPerPipelineMap, AnnotatorOutputs
 from robokudo.cas import CASViews
@@ -72,7 +74,7 @@ def see_frame(
     """
     cas = annotator.get_cas()
     cas.camera_observation = _camera_observation(
-        HomogeneousTransformationMatrix.from_xyz_quaternion(quat_w=1.0)
+        HomogeneousTransformationMatrix3Dimensional.from_xyz_quaternion(quat_w=1.0)
     )
     cas.color_to_depth_ratio = ColorToDepthRatio(horizontal=1.0, vertical=1.0)
     cas.set(

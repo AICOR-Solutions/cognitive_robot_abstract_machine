@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from coraplex.plans.failures import BodiesMovedSinceGrounding, BodyDisplacement
 from cramph.data_types import ObservationStateValue
 from cramph.node import EndedByOwner, StatechartNode
-from krrood_spatial_math.spatial_types import Point3
+from krrood_spatial_math.spatial_types import Point3Dimensional
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.world_entity import Body
 
@@ -29,7 +29,7 @@ class ExpectedPosition:
     The body.
     """
 
-    position: Point3
+    position: Point3Dimensional
     """
     Where the origin of :attr:`body` is expected.
     """
@@ -39,10 +39,12 @@ class ExpectedPosition:
         :param world: The world holding the body.
         :return: How far the body lies from :attr:`position` now.
         """
-        expected = world.transform(self.position, world.root)
+        expected = world.transform(
+            spatial_object=self.position, target_frame=world.root
+        )
         current = self.body.global_pose.position
         return BodyDisplacement(
-            body=self.body, distance=float(expected.euclidean_distance(current))
+            body=self.body, distance=float(expected.euclidean_distance(other=current))
         )
 
 

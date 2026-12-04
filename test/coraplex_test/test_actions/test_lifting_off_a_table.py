@@ -13,7 +13,7 @@ from coraplex.robot_plans.actions.core.pick_up import PickUpAction
 from coraplex.robot_plans.plan_transformations import LetOnlyTheObjectTouchTheGripper
 from cramph.context import StatechartContext
 from cramph.executor import StatechartExecutor, TickingExecutorExtension
-from krrood_spatial_math.spatial_types import Pose
+from krrood_spatial_math.spatial_types import Pose3Dimensional
 from semantic_digital_twin.grasping.grasp_candidates import GraspCandidate
 from semantic_digital_twin.robots.robot_parts import EndEffector
 from semantic_digital_twin.world_description.world_entity import Body
@@ -81,8 +81,8 @@ def test_a_pick_lets_the_cube_touch_the_table_while_it_lifts_it_off(
         extensions=[checked_against_the_table],
     )
     grasp_at_the_top = GraspCandidate(
-        scene.top_down_grasp().graspable,
-        Pose.from_xyz_rpy(
+        graspable=scene.top_down_grasp().graspable,
+        grasp_pose=Pose3Dimensional.from_xyz_rpy(
             z=scene.edge_length / 2, pitch=np.pi / 2, reference_frame=scene.cube
         ),
     )

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from coraplex.robot_plans.actions.core.navigation import LookAtAction
 from giskardpy.motion_statechart.tasks.pointing import Pointing
-from krrood_spatial_math.spatial_types import Pose
+from krrood_spatial_math.spatial_types import Pose3Dimensional
 from semantic_digital_twin.robots.robot_parts import Neck
 from ...plan_running import simulated_executor, statechart_of
 
@@ -18,7 +18,9 @@ def pointing_of_a_look(world, extensions) -> Pointing:
     :return: The task turning the camera of a look at a point low in front of the robot.
     """
     look = LookAtAction(
-        look_target=Pose.from_xyz_rpy(x=1.0, z=0.5, reference_frame=world.root)
+        look_target=Pose3Dimensional.from_xyz_rpy(
+            x=1.0, z=0.5, reference_frame=world.root
+        )
     )
     executor = simulated_executor(extensions)
     executor.compile(statechart=statechart_of(executor, look))

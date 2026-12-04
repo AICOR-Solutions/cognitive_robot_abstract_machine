@@ -22,7 +22,7 @@ from cramph.context import StatechartContext
 from cramph.executor import StatechartExecutor
 from cramph.node import StatechartNode
 from giskardpy.motion_control import MotionControl
-from krrood_spatial_math.spatial_types import Vector3
+from krrood_spatial_math.spatial_types import Vector3Dimensional
 from giskardpy.motion_statechart import ros2_nodes
 from giskardpy.motion_statechart.ros2_nodes.force_torque_monitor import (
     ForceDirectionMonitor,
@@ -47,7 +47,7 @@ from giskardpy.motion_statechart.ros2_nodes.topics import (
     WaitForMessage,
 )
 from giskardpy.motion_statechart.ros_context import RosNodeAccess
-from krrood_spatial_math.spatial_types import Pose
+from krrood_spatial_math.spatial_types import Pose3Dimensional
 
 from ..motion_control_context import create_context_with_motion_control
 from ...statechart_json_round_trip import (
@@ -91,7 +91,7 @@ def _cases() -> list[NodeRoundTripCase]:
             lambda world: [
                 ForceDirectionMonitor(
                     topic_name=RosName.WRENCH_TOPIC,
-                    direction=Vector3(0, 0, -1),
+                    direction=Vector3Dimensional(0, 0, -1),
                     force_threshold=60,
                     readings_in_agreement=3,
                 )
@@ -115,8 +115,10 @@ def _cases() -> list[NodeRoundTripCase]:
                 NavigateActionServerTask(
                     action_topic=RosName.NAVIGATION_ACTION,
                     message_type=NavigateToPose,
-                    target_pose=Pose.from_xyz_rpy(x=0.1, reference_frame=world.root),
-                    base_link=world.get_kinematic_structure_entity_by_name("tip"),
+                    target_pose=Pose3Dimensional.from_xyz_rpy(
+                        x=0.1, reference_frame=world.root
+                    ),
+                    base_link=world.get_kinematic_structure_entity_by_name(name="tip"),
                 )
             ],
         ),

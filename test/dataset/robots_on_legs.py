@@ -8,7 +8,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from krrood.patterns.classproperty import classproperty
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix, Vector3
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+    Vector3Dimensional,
+)
 from semantic_digital_twin.datastructures.prefixed_name import PrefixedName
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.connection_properties import ServoGains
@@ -137,59 +140,59 @@ def robot_on_a_leg_drive(odometry_height: float = 1.0) -> OmniDrive:
     """
     robot_world = World()
     with robot_world.modify_world():
-        pelvis = Body(name=PrefixedName("pelvis"))
+        pelvis = Body(name=PrefixedName(name="pelvis"))
         pelvis.collision = ShapeCollection(
-            [
+            shapes=[
                 Box(
-                    origin=HomogeneousTransformationMatrix.from_xyz_rpy(
+                    origin=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
                         yaw=0.5, roll=0.3, reference_frame=pelvis
                     ),
-                    scale=Scale(0.4, 0.2, 0.1),
+                    scale=Scale(x=0.4, y=0.2, z=0.1),
                 )
             ],
             reference_frame=pelvis,
         )
-        robot_world.add_body(pelvis)
-        shin = Body(name=PrefixedName("shin"))
+        robot_world.add_body(body=pelvis)
+        shin = Body(name=PrefixedName(name="shin"))
         shin.collision = ShapeCollection(
-            [
+            shapes=[
                 Box(
-                    origin=HomogeneousTransformationMatrix.from_xyz_rpy(
+                    origin=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
                         z=-0.2, reference_frame=shin
                     ),
-                    scale=Scale(0.05, 0.05, 0.3),
+                    scale=Scale(x=0.05, y=0.05, z=0.3),
                 )
             ],
             reference_frame=shin,
         )
         leg_position = DegreeOfFreedom(
-            name=PrefixedName("leg"),
+            name=PrefixedName(name="leg"),
             limits=DegreeOfFreedomLimits.from_position_range_and_speed(
                 lower_position=-1.0, upper_position=1.0
             ),
         )
-        robot_world.add_degree_of_freedom(leg_position)
+        robot_world.add_degree_of_freedom(dof=leg_position)
         robot_world.add_connection(
-            ScrewAxisConnection(
-                name=PrefixedName("leg"),
+            connection=ScrewAxisConnection(
+                name=PrefixedName(name="leg"),
                 parent=pelvis,
                 child=shin,
                 screw_axis=ScrewAxisConnection.create_revolute_screw_axis(
-                    axis=Vector3.Y(reference_frame=shin)
+                    axis=Vector3Dimensional.Y(reference_frame=shin)
                 ),
                 raw_dof=leg_position,
             )
         )
-        RobotOnALeg.from_world(robot_world)
+        RobotOnALeg.from_world(world=robot_world)
     world = World()
     with world.modify_world():
-        world.add_body(Body(name=PrefixedName("map")))
-        odometry = Body(name=PrefixedName("odom"))
+        world.add_body(body=Body(name=PrefixedName(name="map")))
+        odometry = Body(name=PrefixedName(name="odom"))
         world.add_connection(
-            FixedConnection(
+            connection=FixedConnection(
                 parent=world.root,
                 child=odometry,
-                parent_T_connection_expression=HomogeneousTransformationMatrix.from_xyz_rpy(
+                parent_T_connection_expression=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
                     z=odometry_height, reference_frame=world.root
                 ),
             )
@@ -197,11 +200,11 @@ def robot_on_a_leg_drive(odometry_height: float = 1.0) -> OmniDrive:
         drive = OmniDrive.create_with_dofs(
             world=world, parent=odometry, child=robot_world.root
         )
-        world.merge_world(robot_world, drive)
+        world.merge_world(other=robot_world, root_connection=drive)
         servo = PositionServo(
-            name=PrefixedName("leg_servo"),
+            name=PrefixedName(name="leg_servo"),
             gains=ServoGains(stiffness=50.0, damping=5.0, torque_limit=20.0),
         )
-        servo.add_dof(world.get_connection_by_name("leg").raw_dof)
-        world.add_actuator(servo)
+        servo.add_dof(dof=world.get_connection_by_name(name="leg").raw_dof)
+        world.add_actuator(actuator=servo)
     return drive

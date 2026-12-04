@@ -155,8 +155,10 @@ def camera_driver(cube_scene: CubeScene, settings_file: Path) -> Iterator[Camera
     """
     settings = TracyCubesSettings.from_file(settings_file=settings_file)
     world = cube_scene.world
-    [camera] = world.get_semantic_annotations_by_type(TracyCamera)
-    frame = world.ray_tracer.render(camera, rgb_mode=VisualColorRenderingMode())
+    [camera] = world.get_semantic_annotations_by_type(
+        semantic_annotation_type=TracyCamera
+    )
+    frame = world.ray_tracer.render(camera=camera, rgb_mode=VisualColorRenderingMode())
     bridge = CVBridgeWorkaround()
     optical_frame = settings.real_camera.tf_from
     color = bridge.cv2_to_imgmsg(
@@ -182,9 +184,11 @@ def camera_driver(cube_scene: CubeScene, settings_file: Path) -> Iterator[Camera
         settings=settings,
     )
     camera_link = world.get_kinematic_structure_entity_by_name(
-        settings.real_camera.tf_to
+        name=settings.real_camera.tf_to
     )
-    link_T_optical = world.compute_forward_kinematics(camera_link, camera.root).to_np()
+    link_T_optical = world.compute_forward_kinematics(
+        root=camera_link, tip=camera.root
+    ).to_np()
     transform = TransformStamped()
     transform.header.frame_id = settings.real_camera.tf_to
     transform.child_frame_id = optical_frame
@@ -198,13 +202,17 @@ def camera_driver(cube_scene: CubeScene, settings_file: Path) -> Iterator[Camera
         transform.transform.rotation.y,
         transform.transform.rotation.z,
         transform.transform.rotation.w,
-    ) = Rotation.from_matrix(link_T_optical[:3, :3]).as_quat().tolist()
+    ) = (
+        Rotation.from_matrix(link_T_optical[:3, :3]).as_quat().tolist()
+    )
     StaticTransformBroadcaster(node).sendTransform(transform)
     node.create_publisher(
         String,
         "/robot_description",
         QoSProfile(depth=1, durability=QoSDurabilityPolicy.TRANSIENT_LOCAL),
-    ).publish(String(data=URDFParser.from_file(Tracy.get_ros_file_path()).urdf))
+    ).publish(
+        String(data=URDFParser.from_file(file_path=Tracy.get_ros_file_path()).urdf)
+    )
     node.create_timer(0.2, stream.publish)
     executor = SingleThreadedExecutor()
     executor.add_node(node)
@@ -312,7 +320,7 @@ def test_every_cube_is_localized_in_tracys_world_frame(
         ]
         [pose] = match.pose
         frame = cube_scene.world.get_kinematic_structure_entity_by_name(
-            pose.header.frame_id
+            name=pose.header.frame_id
         )
         assert frame is cube_scene.world.root
         position = pose.pose.position

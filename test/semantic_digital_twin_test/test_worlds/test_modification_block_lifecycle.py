@@ -11,8 +11,8 @@ import numpy as np
 import pytest
 
 from krrood_spatial_math.spatial_types import (
-    HomogeneousTransformationMatrix,
-    Vector3,
+    HomogeneousTransformationMatrix3Dimensional,
+    Vector3Dimensional,
 )
 from semantic_digital_twin.datastructures.prefixed_name import PrefixedName
 from krrood_spatial_math.exceptions import ReferenceFrameMismatchError
@@ -38,16 +38,16 @@ def test_nested_block_keeps_degree_of_freedom_of_outer_block(
     world_with_two_bodies: tuple[World, Body, Body],
 ):
     world, parent, child = world_with_two_bodies
-    degree_of_freedom = DegreeOfFreedom(name=PrefixedName("hinge"))
+    degree_of_freedom = DegreeOfFreedom(name=PrefixedName(name="hinge"))
     with world.modify_world():
-        world.add_kinematic_structure_entity(parent)
-        world.add_degree_of_freedom(degree_of_freedom)
+        world.add_kinematic_structure_entity(kinematic_structure_entity=parent)
+        world.add_degree_of_freedom(dof=degree_of_freedom)
         with world.modify_world():
-            world.add_kinematic_structure_entity(child)
+            world.add_kinematic_structure_entity(kinematic_structure_entity=child)
         world.add_connection(
-            ScrewAxisConnection(
+            connection=ScrewAxisConnection(
                 screw_axis=ScrewAxisConnection.create_revolute_screw_axis(
-                    axis=Vector3.Z()
+                    axis=Vector3Dimensional.Z()
                 ),
                 parent=parent,
                 child=child,
@@ -97,7 +97,9 @@ def test_updating_connection_origin_is_recorded(mini_world: World):
 
     with mini_world.modify_world():
         connection.update_parent_T_connection(
-            parent_T_connection=HomogeneousTransformationMatrix.from_xyz_rpy(x=1.0)
+            parent_T_connection=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+                x=1.0
+            )
         )
 
     last_block = mini_world.get_world_model_manager().model_modification_blocks[-1]
@@ -108,13 +110,17 @@ def test_updating_connection_origin_is_recorded(mini_world: World):
 
 def test_updating_connection_origin_moves_child(mini_world: World):
     connection = mini_world.connections[0]
-    parent_T_connection = HomogeneousTransformationMatrix.from_xyz_rpy(x=1.0)
+    parent_T_connection = HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+        x=1.0
+    )
 
     with mini_world.modify_world():
         connection.update_parent_T_connection(parent_T_connection=parent_T_connection)
 
     np.testing.assert_allclose(
-        mini_world.compute_forward_kinematics_np(connection.parent, connection.child),
+        mini_world.compute_forward_kinematics_np(
+            root=connection.parent, tip=connection.child
+        ),
         parent_T_connection.to_np(),
     )
 
@@ -125,7 +131,7 @@ def test_updating_connection_origin_replaces_its_first_factor(mini_world: World)
 
     with mini_world.modify_world():
         connection.update_parent_T_connection(
-            parent_T_connection=HomogeneousTransformationMatrix.from_xyz_rpy(x=1.0)
+            parent_T_connection=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(x=1.0)
         )
 
     parent_T_connection, *unchanged = connection.origin_expression_factors
@@ -150,10 +156,12 @@ def test_rollback_of_connection_origin_update_restores_it(mini_world: World):
     version = mini_world.get_world_model_manager().version
     with mini_world.modify_world():
         connection.update_parent_T_connection(
-            parent_T_connection=HomogeneousTransformationMatrix.from_xyz_rpy(x=1.0)
+            parent_T_connection=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+                x=1.0
+            )
         )
 
-    mini_world.rollback_to_version(version)
+    mini_world.rollback_to_version(version=version)
 
     np.testing.assert_allclose(
         connection.parent_T_connection_expression.to_np(), origin_before
@@ -165,7 +173,9 @@ def test_rollback_of_connection_origin_update_restores_it(mini_world: World):
 
 def test_updating_connection_origin_leaves_given_pose_unchanged(mini_world: World):
     connection = mini_world.connections[0]
-    parent_T_connection = HomogeneousTransformationMatrix.from_xyz_rpy(x=1.0)
+    parent_T_connection = HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+        x=1.0
+    )
 
     with mini_world.modify_world():
         connection.update_parent_T_connection(parent_T_connection=parent_T_connection)
@@ -179,7 +189,7 @@ def test_updating_connection_origin_in_another_frame_raises(mini_world: World):
     with pytest.raises(ReferenceFrameMismatchError):
         with mini_world.modify_world():
             connection.update_parent_T_connection(
-                parent_T_connection=HomogeneousTransformationMatrix.from_xyz_rpy(
+                parent_T_connection=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
                     x=1.0, reference_frame=connection.child
                 )
             )
@@ -187,7 +197,9 @@ def test_updating_connection_origin_in_another_frame_raises(mini_world: World):
 
 def test_setting_hardware_interface_is_recorded(mini_world: World):
     with mini_world.modify_world():
-        mini_world.set_dofs_has_hardware_interface(mini_world.degrees_of_freedom, True)
+        mini_world.set_dofs_has_hardware_interface(
+            dofs=mini_world.degrees_of_freedom, value=True
+        )
 
     last_block = mini_world.get_world_model_manager().model_modification_blocks[-1]
     assert [type(modification) for modification in last_block] == [

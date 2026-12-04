@@ -22,9 +22,11 @@ from semantic_digital_twin.robots.walking import (
 from ...dataset.robots_on_legs import RecordingWalkingController, robot_on_a_leg_drive
 from ...pytest_environment import runs_in_continuous_integration
 
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+)
 from semantic_digital_twin.datastructures.prefixed_name import PrefixedName
-from krrood_spatial_math.spatial_types import Vector3
+from krrood_spatial_math.spatial_types import Vector3Dimensional
 from semantic_digital_twin.datastructures.joint_state import JointState
 from semantic_digital_twin.world_description.connection_properties import ServoGains
 from semantic_digital_twin.world_description.connections import (
@@ -465,14 +467,14 @@ def test_a_base_is_held_lifted_clear_of_the_floor_it_stood_on(drive_on_a_leg):
     world = drive_on_a_leg._world
     with world.modify_world():
         floor = Body(
-            name=PrefixedName("floor"),
-            collision=ShapeCollection([Box(scale=Scale(4.0, 4.0, 0.1))]),
+            name=PrefixedName(name="floor"),
+            collision=ShapeCollection(shapes=[Box(scale=Scale(x=4.0, y=4.0, z=0.1))]),
         )
         world.add_connection(
             FixedConnection(
                 parent=world.root,
                 child=floor,
-                parent_T_connection_expression=HomogeneousTransformationMatrix.from_xyz_rpy(
+                parent_T_connection_expression=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
                     z=0.61, reference_frame=world.root
                 ),
             )
@@ -545,44 +547,44 @@ def _servoed_finger_beside_the_robot(drive: OmniDrive) -> ScrewAxisConnection:
     """
     world = drive._world
     with world.modify_world():
-        finger = Body(name=PrefixedName("finger"))
+        finger = Body(name=PrefixedName(name="finger"))
         finger.collision = ShapeCollection(
-            [
+            shapes=[
                 Box(
-                    origin=HomogeneousTransformationMatrix.from_xyz_rpy(
+                    origin=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
                         x=0.1, reference_frame=finger
                     ),
-                    scale=Scale(0.2, 0.02, 0.02),
+                    scale=Scale(x=0.2, y=0.02, z=0.02),
                 )
             ],
             reference_frame=finger,
         )
         degree_of_freedom = DegreeOfFreedom(
-            name=PrefixedName("finger_joint"),
+            name=PrefixedName(name="finger_joint"),
             limits=DegreeOfFreedomLimits.from_position_range_and_speed(
                 lower_position=-1.0, upper_position=1.0
             ),
         )
-        world.add_degree_of_freedom(degree_of_freedom)
+        world.add_degree_of_freedom(dof=degree_of_freedom)
         finger_joint = ScrewAxisConnection(
             screw_axis=ScrewAxisConnection.create_revolute_screw_axis(
-                axis=Vector3.Z(reference_frame=finger)
+                axis=Vector3Dimensional.Z(reference_frame=finger)
             ),
-            name=PrefixedName("finger_joint"),
+            name=PrefixedName(name="finger_joint"),
             parent=world.root,
             child=finger,
             raw_dof=degree_of_freedom,
-            parent_T_connection_expression=HomogeneousTransformationMatrix.from_xyz_rpy(
+            parent_T_connection_expression=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
                 y=2.0, reference_frame=world.root
             ),
         )
-        world.add_connection(finger_joint)
+        world.add_connection(connection=finger_joint)
         servo = PositionServo(
-            name=PrefixedName("finger_servo"),
+            name=PrefixedName(name="finger_servo"),
             gains=ServoGains(stiffness=50.0, damping=5.0, torque_limit=2.0),
         )
-        servo.add_dof(degree_of_freedom)
-        world.add_actuator(servo)
+        servo.add_dof(dof=degree_of_freedom)
+        world.add_actuator(actuator=servo)
     return finger_joint
 
 
@@ -596,7 +598,7 @@ def test_a_joint_state_commanded_at_the_start_drives_its_servo_while_the_base_st
     closed on what it holds, drives its servos through those steps already.
     """
     finger_joint = _servoed_finger_beside_the_robot(drive_on_a_leg)
-    closed = JointState.from_mapping({finger_joint: 0.5})
+    closed = JointState.from_mapping(mapping={finger_joint: 0.5})
     simulation = MujocoSim(
         world=drive_on_a_leg._world,
         headless=True,

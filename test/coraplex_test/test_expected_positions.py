@@ -13,7 +13,10 @@ from cramph.context import StatechartContext
 from cramph.data_types import ObservationStateValue
 from cramph.executor import StatechartExecutor
 from cramph.statechart import Statechart
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix, Point3
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+    Point3Dimensional,
+)
 from semantic_digital_twin.datastructures.prefixed_name import PrefixedName
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.connections import Connection6DoF
@@ -28,12 +31,14 @@ def cube() -> Body:
     :return: A free body at the origin of a world of its own.
     """
     world = World()
-    root = Body(name=PrefixedName("root"))
-    cube = Body(name=PrefixedName("cube"))
+    root = Body(name=PrefixedName(name="root"))
+    cube = Body(name=PrefixedName(name="cube"))
     with world.modify_world():
-        world.add_kinematic_structure_entity(root)
+        world.add_kinematic_structure_entity(kinematic_structure_entity=root)
         world.add_connection(
-            Connection6DoF.create_with_dofs(world=world, parent=root, child=cube)
+            connection=Connection6DoF.create_with_dofs(
+                world=world, parent=root, child=cube
+            )
         )
     return cube
 
@@ -49,7 +54,9 @@ def check(cube: Body, tolerance: float) -> BodiesWhereExpected:
     statechart = Statechart(context=executor.context)
     node = BodiesWhereExpected(
         expected=[
-            ExpectedPosition(body=cube, position=Point3(reference_frame=world.root))
+            ExpectedPosition(
+                body=cube, position=Point3Dimensional(reference_frame=world.root)
+            )
         ],
         tolerance=tolerance,
     )
@@ -63,8 +70,10 @@ def move(cube: Body, x: float) -> None:
     """
     Move the cube along the world's x-axis.
     """
-    cube.parent_connection.origin = HomogeneousTransformationMatrix.from_xyz_rpy(
-        x=x, reference_frame=cube._world.root
+    cube.parent_connection.origin = (
+        HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+            x=x, reference_frame=cube._world.root
+        )
     )
 
 

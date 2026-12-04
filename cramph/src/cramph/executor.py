@@ -1,3 +1,8 @@
+"""
+Executors that tick statecharts, the pacers that set how fast they loop, and the
+extensions that add behaviour around them.
+"""
+
 from __future__ import annotations
 
 import logging
@@ -181,7 +186,9 @@ class SteppedSimulationPacer(Pacer):
     """
 
     def sleep(self) -> None:
-        self.simulation.step_simulation(timedelta(seconds=1 / self.target_frequency))
+        self.simulation.step_simulation(
+            duration=timedelta(seconds=1 / self.target_frequency)
+        )
 
     def wait_for_standstill(self) -> None:
         """
@@ -210,14 +217,16 @@ class SteppedSimulationPacer(Pacer):
         )
         window_travel = self.standstill_velocity * window_steps / self.target_frequency
         readings = deque(
-            [simulator.get_actuators_lengths(servo_names).result],
+            [simulator.get_actuators_lengths(actuator_names=servo_names).result],
             maxlen=window_steps + 1,
         )
         for _ in range(
             int(self.standstill_time_limit.total_seconds() * self.target_frequency)
         ):
             self.sleep()
-            readings.append(simulator.get_actuators_lengths(servo_names).result)
+            readings.append(
+                simulator.get_actuators_lengths(actuator_names=servo_names).result
+            )
             if (
                 self._farthest_travel(
                     before=readings[-2], after=readings[-1], servo_names=servo_names

@@ -76,8 +76,11 @@ from semantic_digital_twin.robots.tracy import Tracy
 from semantic_digital_twin.semantic_annotations.semantic_annotations import Bowl, Milk
 from semantic_digital_twin.specifications.robots import RobotSpecification
 from semantic_digital_twin.specifications.worlds import WorldSpecification
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix, Point3
-from krrood_spatial_math.spatial_types import Pose
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+    Point3Dimensional,
+)
+from krrood_spatial_math.spatial_types import Pose3Dimensional
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.color_names import ColorName
 from semantic_digital_twin.world_description.geometry import (
@@ -143,16 +146,21 @@ def test_detection_moves_the_annotated_body_to_the_perceived_pose(
     the source saw it, not where it was spawned.
     """
     world, view, extensions = pr2_apartment_context
-    milk_body = world.get_body_by_name("milk.stl")
-    perceived_pose = Pose.from_xyz_rpy(
-        *PERCEIVED_MILK_POSITION, reference_frame=world.root
+    milk_body = world.get_body_by_name(name="milk.stl")
+    perceived_pose = Pose3Dimensional.from_xyz_rpy(
+        x=PERCEIVED_MILK_POSITION[0],
+        y=PERCEIVED_MILK_POSITION[1],
+        z=PERCEIVED_MILK_POSITION[2],
+        reference_frame=world.root,
     )
 
     annotations = Detection(semantic_annotation=Milk, pose=perceived_pose).apply_to(
         world=world
     )
 
-    assert annotations == world.get_semantic_annotations_by_type(Milk)
+    assert annotations == world.get_semantic_annotations_by_type(
+        semantic_annotation_type=Milk
+    )
     np.testing.assert_allclose(
         milk_body.global_pose.position.to_np().flatten()[:3],
         PERCEIVED_MILK_POSITION,
@@ -172,7 +180,7 @@ def test_detection_of_an_object_the_world_does_not_hold_is_rejected(
     with pytest.raises(PerceivedObjectNotInWorld):
         Detection(
             semantic_annotation=Bowl,
-            pose=Pose(reference_frame=world.root),
+            pose=Pose3Dimensional(reference_frame=world.root),
         ).apply_to(world=world)
 
 
@@ -183,11 +191,13 @@ def test_detection_matching_several_bodies_is_rejected(pr2_apartment_context):
     """
     world, view, extensions = pr2_apartment_context
     with world.modify_world():
-        world.add_semantic_annotation(Milk(root=world.get_body_by_name("spoon.stl")))
+        world.add_semantic_annotation(
+            semantic_annotation=Milk(root=world.get_body_by_name(name="spoon.stl"))
+        )
 
     with pytest.raises(AmbiguousDetection):
         Detection(
-            semantic_annotation=Milk, pose=Pose(reference_frame=world.root)
+            semantic_annotation=Milk, pose=Pose3Dimensional(reference_frame=world.root)
         ).apply_to(world=world)
 
 
@@ -204,7 +214,7 @@ def test_a_region_tells_apart_the_bodies_an_annotation_describes(
     with world.modify_world():
         world.add_semantic_annotation(Milk(root=spoon_body))
     around_the_milk = VolumetricBoundingBox(
-        origin=HomogeneousTransformationMatrix(reference_frame=milk_body),
+        origin=HomogeneousTransformationMatrix3Dimensional(reference_frame=milk_body),
         min_x=-0.1,
         min_y=-0.1,
         min_z=-0.1,
@@ -216,7 +226,12 @@ def test_a_region_tells_apart_the_bodies_an_annotation_describes(
 
     [annotation] = Detection(
         semantic_annotation=Milk,
-        pose=Pose.from_xyz_rpy(*PERCEIVED_MILK_POSITION, reference_frame=world.root),
+        pose=Pose3Dimensional.from_xyz_rpy(
+            x=PERCEIVED_MILK_POSITION[0],
+            y=PERCEIVED_MILK_POSITION[1],
+            z=PERCEIVED_MILK_POSITION[2],
+            reference_frame=world.root,
+        ),
     ).apply_to(world=world, region=around_the_milk)
 
     assert annotation.root is milk_body
@@ -234,11 +249,14 @@ def test_several_annotations_on_one_body_are_not_ambiguous(pr2_apartment_context
     to both rather than being rejected.
     """
     world, view, extensions = pr2_apartment_context
-    milk_body = world.get_body_by_name("milk.stl")
+    milk_body = world.get_body_by_name(name="milk.stl")
     with world.modify_world():
-        world.add_semantic_annotation(Milk(root=milk_body))
-    perceived_pose = Pose.from_xyz_rpy(
-        *PERCEIVED_MILK_POSITION, reference_frame=world.root
+        world.add_semantic_annotation(semantic_annotation=Milk(root=milk_body))
+    perceived_pose = Pose3Dimensional.from_xyz_rpy(
+        x=PERCEIVED_MILK_POSITION[0],
+        y=PERCEIVED_MILK_POSITION[1],
+        z=PERCEIVED_MILK_POSITION[2],
+        reference_frame=world.root,
     )
 
     annotations = Detection(semantic_annotation=Milk, pose=perceived_pose).apply_to(
@@ -263,9 +281,13 @@ def test_an_upside_down_detection_is_flipped_without_moving_the_body(
     That correction is a rotation, so the body still ends up at the reported position.
     """
     world, view, extensions = pr2_apartment_context
-    milk_body = world.get_body_by_name("milk.stl")
-    upside_down_pose = Pose.from_xyz_rpy(
-        *PERCEIVED_MILK_POSITION, roll=np.pi, reference_frame=world.root
+    milk_body = world.get_body_by_name(name="milk.stl")
+    upside_down_pose = Pose3Dimensional.from_xyz_rpy(
+        x=PERCEIVED_MILK_POSITION[0],
+        y=PERCEIVED_MILK_POSITION[1],
+        z=PERCEIVED_MILK_POSITION[2],
+        roll=np.pi,
+        reference_frame=world.root,
     )
 
     Detection(semantic_annotation=Milk, pose=upside_down_pose).apply_to(world=world)
@@ -289,9 +311,13 @@ def test_untrusted_orientation_still_moves_the_body_to_the_perceived_position(
     the orientation is left alone.
     """
     world, view, extensions = pr2_apartment_context
-    milk_body = world.get_body_by_name("milk.stl")
-    perceived_pose = Pose.from_xyz_rpy(
-        *PERCEIVED_MILK_POSITION, yaw=np.pi / 2, reference_frame=world.root
+    milk_body = world.get_body_by_name(name="milk.stl")
+    perceived_pose = Pose3Dimensional.from_xyz_rpy(
+        x=PERCEIVED_MILK_POSITION[0],
+        y=PERCEIVED_MILK_POSITION[1],
+        z=PERCEIVED_MILK_POSITION[2],
+        yaw=np.pi / 2,
+        reference_frame=world.root,
     )
 
     Detection(semantic_annotation=Milk, pose=perceived_pose).apply_to(
@@ -313,12 +339,16 @@ def test_untrusted_orientation_keeps_the_bodys_existing_orientation(
     whatever rotation it already had before the detection was applied.
     """
     world, view, extensions = pr2_apartment_context
-    milk_body = world.get_body_by_name("milk.stl")
+    milk_body = world.get_body_by_name(name="milk.stl")
     orientation_before_detection = (
         milk_body.parent_connection.origin.rotation_matrix.to_np()
     )
-    perceived_pose = Pose.from_xyz_rpy(
-        *PERCEIVED_MILK_POSITION, yaw=np.pi / 2, reference_frame=world.root
+    perceived_pose = Pose3Dimensional.from_xyz_rpy(
+        x=PERCEIVED_MILK_POSITION[0],
+        y=PERCEIVED_MILK_POSITION[1],
+        z=PERCEIVED_MILK_POSITION[2],
+        yaw=np.pi / 2,
+        reference_frame=world.root,
     )
 
     Detection(semantic_annotation=Milk, pose=perceived_pose).apply_to(
@@ -354,9 +384,14 @@ def test_world_perception_reports_the_pose_the_world_holds(
     body's current pose rather than any stored or spawned value.
     """
     world, view, extensions = pr2_apartment_context
-    milk_body = world.get_body_by_name("milk.stl")
-    milk_body.parent_connection.origin = HomogeneousTransformationMatrix.from_xyz_rpy(
-        *PERCEIVED_MILK_POSITION, reference_frame=world.root
+    milk_body = world.get_body_by_name(name="milk.stl")
+    milk_body.parent_connection.origin = (
+        HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+            x=PERCEIVED_MILK_POSITION[0],
+            y=PERCEIVED_MILK_POSITION[1],
+            z=PERCEIVED_MILK_POSITION[2],
+            reference_frame=world.root,
+        )
     )
     query = PerceptionQuery(
         semantic_annotation=Milk, region=whole_scene_region, robot=view, world=world
@@ -380,9 +415,11 @@ def test_a_body_carrying_several_annotations_is_reported_once(
     that object once rather than with a candidate per annotation.
     """
     world, view, extensions = pr2_apartment_context
-    milk_body = world.get_body_by_name("milk.stl")
+    milk_body = world.get_body_by_name(name="milk.stl")
     with world.modify_world():
-        world.add_semantic_annotation(SpecializedMilk(root=milk_body))
+        world.add_semantic_annotation(
+            semantic_annotation=SpecializedMilk(root=milk_body)
+        )
     query = PerceptionQuery(
         semantic_annotation=Milk, region=whole_scene_region, robot=view, world=world
     )
@@ -402,14 +439,14 @@ def test_world_perception_follows_the_robots_head(
     a body has to take it out of the answer.
     """
     world, view, extensions = pr2_apartment_context
-    milk_body = world.get_body_by_name("milk.stl")
+    milk_body = world.get_body_by_name(name="milk.stl")
     query = PerceptionQuery(
         semantic_annotation=Milk, region=whole_scene_region, robot=view, world=world
     )
 
     assert query.from_world() == [milk_body]
 
-    head_pan = world.get_degree_of_freedom_by_name("head_pan_joint")
+    head_pan = world.get_degree_of_freedom_by_name(name="head_pan_joint")
     world.state[head_pan.id].position = np.pi
     world.notify_state_change()
 
@@ -506,11 +543,16 @@ def test_detection_corrects_a_grasp_planned_before_it(pr2_apartment_context):
     Without this, a wrong prior in the world silently aims the reach at empty space.
     """
     world, view, extensions = pr2_apartment_context
-    milk = world.get_semantic_annotations_by_type(Milk)[0]
+    milk = world.get_semantic_annotations_by_type(semantic_annotation_type=Milk)[0]
     milk_body = milk.root
     wrong_prior = (1.0, 1.0, 1.0)
-    milk_body.parent_connection.origin = HomogeneousTransformationMatrix.from_xyz_rpy(
-        *wrong_prior, reference_frame=world.root
+    milk_body.parent_connection.origin = (
+        HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+            x=wrong_prior[0],
+            y=wrong_prior[1],
+            z=wrong_prior[2],
+            reference_frame=world.root,
+        )
     )
 
     plan = PickUpAction(
@@ -534,7 +576,9 @@ def test_detection_corrects_a_grasp_planned_before_it(pr2_apartment_context):
         """
         distances = []
         for target in targets:
-            root_T_tool = world.transform(target, world.root).to_np()
+            root_T_tool = world.transform(
+                spatial_object=target, target_frame=world.root
+            ).to_np()
             fingers = root_T_tool[:3, :3] @ tool_P_grasp + root_T_tool[:3, 3]
             distances.append(float(np.linalg.norm(fingers - np.array(position))))
         return distances
@@ -545,7 +589,12 @@ def test_detection_corrects_a_grasp_planned_before_it(pr2_apartment_context):
 
     Detection(
         semantic_annotation=Milk,
-        pose=Pose.from_xyz_rpy(*PERCEIVED_MILK_POSITION, reference_frame=world.root),
+        pose=Pose3Dimensional.from_xyz_rpy(
+            x=PERCEIVED_MILK_POSITION[0],
+            y=PERCEIVED_MILK_POSITION[1],
+            z=PERCEIVED_MILK_POSITION[2],
+            reference_frame=world.root,
+        ),
     ).apply_to(world=world)
 
     assert min(distances_to(PERCEIVED_MILK_POSITION)) < 1e-9
@@ -733,7 +782,9 @@ def test_robokudo_detection_moves_the_body_in_the_world(
     RoboKudoPerception(ros_node=rclpy_node).detect(query=query).apply_to(world=world)
 
     np.testing.assert_allclose(
-        world.get_body_by_name("milk.stl").global_pose.position.to_np().flatten()[:3],
+        world.get_body_by_name(name="milk.stl")
+        .global_pose.position.to_np()
+        .flatten()[:3],
         PERCEIVED_MILK_POSITION,
         atol=1e-9,
     )
@@ -749,10 +800,10 @@ def test_robokudo_detection_in_the_root_frame_of_a_real_robots_world(
     one in that world's root.
     """
     world = WorldSpecification(
-        robots=[RobotSpecification.specify_real_robot(Tracy)]
+        robots=[RobotSpecification.specify_real_robot(semantic_annotation_type=Tracy)]
     ).create_world()
     region = VolumetricBoundingBox(
-        origin=HomogeneousTransformationMatrix(reference_frame=world.root),
+        origin=HomogeneousTransformationMatrix3Dimensional(reference_frame=world.root),
         min_x=-10,
         min_y=-10,
         min_z=-10,
@@ -760,7 +811,7 @@ def test_robokudo_detection_in_the_root_frame_of_a_real_robots_world(
         max_y=10,
         max_z=10,
     )
-    [tracy] = world.get_semantic_annotations_by_type(Tracy)
+    [tracy] = world.get_semantic_annotations_by_type(semantic_annotation_type=Tracy)
     query = PerceptionQuery(
         semantic_annotation=Milk, region=region, robot=tracy, world=world
     )
@@ -782,7 +833,7 @@ def test_robokudo_detection_carries_the_size_the_pipeline_measured(
     The extent of the box RoboKudo reports around an object is the detection's size.
     """
     world, view, extensions = pr2_apartment_context
-    measured = Scale(0.05, 0.06, 0.07)
+    measured = Scale(x=0.05, y=0.06, z=0.07)
     query_server_reporting(
         [
             ReportedObject(
@@ -910,7 +961,7 @@ def test_objects_reported_outside_the_region_are_not_candidates(
         ]
     )
     around_the_perceived_milk = VolumetricBoundingBox(
-        origin=HomogeneousTransformationMatrix(reference_frame=world.root),
+        origin=HomogeneousTransformationMatrix3Dimensional(reference_frame=world.root),
         min_x=PERCEIVED_MILK_POSITION[0] - 0.1,
         min_y=PERCEIVED_MILK_POSITION[1] - 0.1,
         min_z=PERCEIVED_MILK_POSITION[2] - 0.1,
@@ -1430,7 +1481,9 @@ def test_perception_task_moves_the_detected_body(
     run_perception_task(task)
 
     np.testing.assert_allclose(
-        world.get_body_by_name("milk.stl").global_pose.position.to_np().flatten()[:3],
+        world.get_body_by_name(name="milk.stl")
+        .global_pose.position.to_np()
+        .flatten()[:3],
         PERCEIVED_MILK_POSITION,
         atol=1e-9,
     )
@@ -1444,7 +1497,7 @@ def test_a_source_that_sees_nothing_leaves_the_task_observing_false(
     failed observation rather than as a raise that unwinds it.
     """
     world, view, extensions = pr2_apartment_context
-    milk_body = world.get_body_by_name("milk.stl")
+    milk_body = world.get_body_by_name(name="milk.stl")
     spawned_pose = milk_body.global_pose.to_np()
     query = PerceptionQuery(
         semantic_annotation=Milk, region=empty_region, robot=view, world=world
@@ -1527,7 +1580,7 @@ def receiving_world_kwargs(world: World) -> dict:
     :param world: The world the arriving chart is resolved against.
     :return: The tracker and world keyword arguments.
     """
-    tracker = WorldEntityWithIDKwargsTracker.from_world(world)
+    tracker = WorldEntityWithIDKwargsTracker.from_world(world=world)
     return {"world": world, **tracker.create_kwargs()}
 
 
@@ -1556,7 +1609,7 @@ def test_perception_task_survives_a_json_round_trip(
     assert restored.query.semantic_annotation is Milk
     assert restored.query.world is receiving_world
     assert restored.query.robot is receiving_world.get_world_entity_with_id_by_id(
-        view.id
+        entity_id=view.id
     )
     assert restored.query.region.origin.reference_frame is receiving_world.root
 
@@ -1687,7 +1740,7 @@ def test_perception_task_survives_a_chart_round_trip(
     assert restored_tasks[0].query.world is receiving_world
     assert restored_tasks[
         0
-    ].query.robot is receiving_world.get_world_entity_with_id_by_id(view.id)
+    ].query.robot is receiving_world.get_world_entity_with_id_by_id(entity_id=view.id)
 
 
 def test_detection_in_a_chart_corrects_a_reach_planned_before_it(
@@ -1699,7 +1752,7 @@ def test_detection_in_a_chart_corrects_a_reach_planned_before_it(
     put it rather than to the pose the plan was expanded against.
     """
     world, view, extensions = pr2_apartment_context
-    milk_body = world.get_body_by_name("milk.stl")
+    milk_body = world.get_body_by_name(name="milk.stl")
     query = PerceptionQuery(
         semantic_annotation=Milk, region=whole_scene_region, robot=view, world=world
     )
@@ -1708,7 +1761,7 @@ def test_detection_in_a_chart_corrects_a_reach_planned_before_it(
         kinematic_chain=KinematicChain(
             root=world.root, tip=view.right_arm.end_effector.tool_frame
         ),
-        goal_point=Point3(reference_frame=milk_body),
+        goal_point=Point3Dimensional(reference_frame=milk_body),
         name="MoveTCP",
     )
     statechart = build_perception_task(detection, world, rclpy_node)
@@ -1786,7 +1839,9 @@ def test_a_detection_in_a_box_moves_the_body_inside_it(pr2_apartment_context) ->
         technique=DetectionTechnique.TYPES,
         object_sem_annotation=Milk,
         detection_box=VolumetricBoundingBox(
-            origin=HomogeneousTransformationMatrix(reference_frame=milk_body),
+            origin=HomogeneousTransformationMatrix3Dimensional(
+                reference_frame=milk_body
+            ),
             min_x=-0.1,
             min_y=-0.1,
             min_z=-0.1,
@@ -1845,7 +1900,7 @@ def test_a_detection_without_a_box_looks_as_far_to_every_side_of_the_robot(
 
     for x, y in [(distance, 0), (-distance, 0), (0, distance), (0, -distance)]:
         assert task.query.region.contains(
-            Point3(x, y, distance, reference_frame=view.root)
+            point=Point3Dimensional(x, y, distance, reference_frame=view.root)
         )
 
 

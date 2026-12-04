@@ -49,7 +49,7 @@ def declare_parked_state(
     Let `part` declare a parked state at `positions` for the rest of the test.
     """
     parked = JointState.from_mapping(
-        name=PrefixedName("parked", prefix=part.name.name),
+        name=PrefixedName(name="parked", prefix=part.name.name),
         mapping=positions,
         state_type=StaticJointState.PARK,
     )
@@ -106,7 +106,7 @@ def left_arm_declaring_a_raised_state(pr2_apartment_context, monkeypatch):
     world, pr2, extensions = pr2_apartment_context
     arm = pr2.all_arms[0]
     raised = JointState.from_mapping(
-        name=PrefixedName("raised", prefix=arm.name.name),
+        name=PrefixedName(name="raised", prefix=arm.name.name),
         mapping={arm.active_connections[1]: -0.3},
         state_type=StaticJointState.RAISED,
     )
@@ -138,7 +138,7 @@ def pick_up_the_milk(world: World, arm: Arm) -> PickUpAction:
     """
     :return: A pick-up of the milk carton in the apartment with `arm`.
     """
-    milk = world.get_semantic_annotations_by_type(Milk)[0]
+    milk = world.get_semantic_annotations_by_type(semantic_annotation_type=Milk)[0]
     return PickUpAction(
         grasp_candidate=GraspCandidate.from_body_origin(graspable=milk), arm=arm
     )
@@ -152,10 +152,10 @@ def root_P_tool_in_state(
         joint state of `state_type`.
     """
     with world.reset_state_context():
-        arm.get_joint_state_by_type(state_type).apply_to(world)
-        return world.compute_forward_kinematics_np(root, arm.end_effector.tool_frame)[
-            :3, 3
-        ]
+        arm.get_joint_state_by_type(state_type=state_type).apply_to(world=world)
+        return world.compute_forward_kinematics_np(
+            root=root, tip=arm.end_effector.tool_frame
+        )[:3, 3]
 
 
 def test_an_arm_that_reached_is_drawn_back_through_its_raised_state_before_it_parks(
@@ -256,9 +256,7 @@ def test_a_torso_that_bent_to_reach_straightens_while_the_hand_is_drawn_back(
         for goal in goals_of_park(park, JointPositionList)
         if goal.parent_node is raising.parent_node
     ]
-    assert list(straightening.goal_state.connections) == list(
-        torso_parked.connections
-    )
+    assert list(straightening.goal_state.connections) == list(torso_parked.connections)
     assert list(straightening.goal_state.target_values) == list(
         torso_parked.target_values
     )

@@ -22,7 +22,10 @@ from cramph.executor import StatechartExecutor, TickingExecutorExtension
 from giskardpy.motion_statechart.tasks.collision_avoidance import (
     UpdateTemporaryCollisionRules,
 )
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix, Pose
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+    Pose3Dimensional,
+)
 from semantic_digital_twin.collision_checking.collision_rules import (
     AllowCollisionBetweenFingertipsAndSupport,
 )
@@ -94,8 +97,8 @@ class NutOnATable:
         :return: The grasp coming down onto the top of the nut.
         """
         return GraspCandidate(
-            self.nut,
-            Pose.from_xyz_rpy(
+            graspable=self.nut,
+            grasp_pose=Pose3Dimensional.from_xyz_rpy(
                 z=self.nut_size[2], pitch=np.pi / 2, reference_frame=self.nut.root
             ),
         )
@@ -105,42 +108,46 @@ class NutOnATable:
 def nut_on_a_table(robot: FrankaMobileFR3Duo) -> NutOnATable:  # noqa: F811
     world = robot._world
     table = BodySpecification.box(
-        "table",
-        Scale(0.6, 1.2, TABLE_HEIGHT),
-        origin=HomogeneousTransformationMatrix.from_xyz_rpy(z=TABLE_HEIGHT / 2),
+        name="table",
+        scale=Scale(x=0.6, y=1.2, z=TABLE_HEIGHT),
+        origin=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+            z=TABLE_HEIGHT / 2
+        ),
     ).spawn(
-        world,
-        parent_T_self=HomogeneousTransformationMatrix.from_xyz_rpy(
-            TABLE_FRONT_EDGE + 0.3, 0, 0
+        world=world,
+        parent_T_self=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+            x=TABLE_FRONT_EDGE + 0.3, y=0, z=0
         ),
     )
     size = NutOnATable.nut_size
     nut = BodySpecification.box(
-        "nut",
-        Scale(*size),
-        origin=HomogeneousTransformationMatrix.from_xyz_rpy(z=size[2] / 2),
+        name="nut",
+        scale=Scale(x=size[0], y=size[1], z=size[2]),
+        origin=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(z=size[2] / 2),
         connection_specification=Connection6DoFSpecification(),
     ).spawn(
-        world,
-        parent_T_self=HomogeneousTransformationMatrix.from_xyz_rpy(
-            0.82, 0.15, TABLE_HEIGHT
+        world=world,
+        parent_T_self=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+            x=0.82, y=0.15, z=TABLE_HEIGHT
         ),
     )
     block = BodySpecification.box(
-        "block",
-        Scale(0.03, 0.03, 0.03),
-        origin=HomogeneousTransformationMatrix.from_xyz_rpy(z=0.015),
+        name="block",
+        scale=Scale(x=0.03, y=0.03, z=0.03),
+        origin=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(z=0.015),
     ).spawn(
-        world,
-        parent_T_self=HomogeneousTransformationMatrix.from_xyz_rpy(
-            0.82, 0.28, TABLE_HEIGHT
+        world=world,
+        parent_T_self=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+            x=0.82, y=0.28, z=TABLE_HEIGHT
         ),
     )
     with world.modify_world():
         graspable = Statue(root=nut)
-        world.add_semantic_annotation(graspable)
+        world.add_semantic_annotation(semantic_annotation=graspable)
     for arm in robot.all_arms:
-        arm.get_joint_state_by_type(StaticJointState.PARK).apply_to(world)
+        arm.get_joint_state_by_type(state_type=StaticJointState.PARK).apply_to(
+            world=world
+        )
     return NutOnATable(robot=robot, table=table, nut=graspable, block=block)
 
 
@@ -212,7 +219,7 @@ def pick_and_place(scene: NutOnATable) -> tuple[Sequence, FingertipChecks]:
         right on the table, and the record of the left fingertips' checks.
     """
     [arm] = scene.robot._world.get_semantic_annotations_by_type(
-        FrankaMobileFR3DuoLeftArm
+        semantic_annotation_type=FrankaMobileFR3DuoLeftArm
     )
     plan = Sequence(
         nodes=[
@@ -220,8 +227,11 @@ def pick_and_place(scene: NutOnATable) -> tuple[Sequence, FingertipChecks]:
             PlaceAction(
                 arm=arm,
                 graspable=scene.nut,
-                goal_pose=Pose.from_xyz_rpy(
-                    0.82, 0.0, TABLE_HEIGHT, reference_frame=scene.robot._world.root
+                goal_pose=Pose3Dimensional.from_xyz_rpy(
+                    x=0.82,
+                    y=0.0,
+                    z=TABLE_HEIGHT,
+                    reference_frame=scene.robot._world.root,
                 ),
             ),
         ]
@@ -253,7 +263,9 @@ def test_a_franka_hand_comes_down_onto_a_nut_until_its_fingertips_reach_the_tabl
 ):
     scene = nut_on_a_table
     world = scene.robot._world
-    [arm] = world.get_semantic_annotations_by_type(FrankaMobileFR3DuoLeftArm)
+    [arm] = world.get_semantic_annotations_by_type(
+        semantic_annotation_type=FrankaMobileFR3DuoLeftArm
+    )
     grasp = scene.grasp_from_above()
     pick_up = PickUpAction(grasp_candidate=grasp, arm=arm)
     [clearance] = [
@@ -271,7 +283,9 @@ def test_a_franka_hand_comes_down_onto_a_nut_until_its_fingertips_reach_the_tabl
     )
 
     assert arm.end_effector.lowest_fingertip_height(
-        world_T_tool=world.transform(poses.grasp, world.root)
+        world_T_tool=world.transform(
+            spatial_object=poses.grasp, target_frame=world.root
+        )
     ) == pytest.approx(TABLE_HEIGHT + clearance, abs=1e-6)
 
 
@@ -290,7 +304,9 @@ def test_a_franka_hand_picks_a_nut_off_a_table_and_sets_it_down_again(
     )
 
     world = scene.robot._world
-    position = world.compute_forward_kinematics_np(world.root, scene.nut.root)[:3, 3]
+    position = world.compute_forward_kinematics_np(root=world.root, tip=scene.nut.root)[
+        :3, 3
+    ]
     assert position == pytest.approx([0.82, 0.0, TABLE_HEIGHT], abs=0.005)
     assert checks.ticks_table_unchecked != []
 
@@ -340,8 +356,10 @@ def test_a_franka_hand_s_fingertips_stay_clear_of_a_tote_the_nut_goes_into(
     world = scene.robot._world
     floor_and_walls = [
         Box(
-            scale=Scale(*size),
-            origin=HomogeneousTransformationMatrix.from_xyz_rpy(*centre),
+            scale=Scale(x=size[0], y=size[1], z=size[2]),
+            origin=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+                x=centre[0], y=centre[1], z=centre[2]
+            ),
         )
         for size, centre in [
             ((0.17, 0.25, 0.017), (0, 0, 0.0085)),
@@ -350,27 +368,29 @@ def test_a_franka_hand_s_fingertips_stay_clear_of_a_tote_the_nut_goes_into(
         ]
     ]
     tote = Body(
-        name=PrefixedName("tote"),
-        collision=ShapeCollection(floor_and_walls),
-        visual=ShapeCollection(floor_and_walls),
+        name=PrefixedName(name="tote"),
+        collision=ShapeCollection(shapes=floor_and_walls),
+        visual=ShapeCollection(shapes=floor_and_walls),
     )
     with world.modify_world():
         world.add_connection(
-            FixedConnection(
+            connection=FixedConnection(
                 parent=world.root,
                 child=tote,
-                parent_T_connection_expression=HomogeneousTransformationMatrix.from_xyz_rpy(
-                    0.82, -0.15, TABLE_HEIGHT, reference_frame=world.root
+                parent_T_connection_expression=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+                    x=0.82, y=-0.15, z=TABLE_HEIGHT, reference_frame=world.root
                 ),
             )
         )
-    [arm] = world.get_semantic_annotations_by_type(FrankaMobileFR3DuoLeftArm)
+    [arm] = world.get_semantic_annotations_by_type(
+        semantic_annotation_type=FrankaMobileFR3DuoLeftArm
+    )
     rule = AllowCollisionBetweenFingertipsAndSupport(
         hand=arm.end_effector,
         supported_object=scene.nut,
-        root_pose=Pose.from_xyz_rpy(z=0.017, reference_frame=tote),
+        root_pose=Pose3Dimensional.from_xyz_rpy(z=0.017, reference_frame=tote),
     )
 
-    rule.update(world)
+    rule.update(world=world)
 
     assert rule.allowed_collision_pairs == set()

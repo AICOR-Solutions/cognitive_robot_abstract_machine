@@ -15,7 +15,10 @@ from giskardpy.motion_control import MotionControl
 from giskardpy.motion_statechart.tasks.balance_tasks import CenterOfMassOverTheFeet
 from giskardpy.motion_statechart.tasks.joint_tasks import JointPositionList
 from giskardpy.qp.qp_controller_config import QPControllerConfig
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix, Vector3
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+    Vector3Dimensional,
+)
 from semantic_digital_twin.datastructures.joint_state import JointState
 from semantic_digital_twin.datastructures.prefixed_name import PrefixedName
 from semantic_digital_twin.robots.minimal_robot import MinimalRobot
@@ -49,71 +52,83 @@ def standing_world() -> World:
     """
     world = World()
     with world.modify_world():
-        floor = Body(name=PrefixedName("floor"))
-        pelvis = Body(name=PrefixedName("pelvis"), inertial=Inertial(mass=10.0))
+        floor = Body(name=PrefixedName(name="floor"))
+        pelvis = Body(name=PrefixedName(name="pelvis"), inertial=Inertial(mass=10.0))
         lean = DegreeOfFreedom(
-            name=PrefixedName("lean"),
+            name=PrefixedName(name="lean"),
             limits=DegreeOfFreedomLimits(
-                lower=DerivativeMap(-0.5, -1.0, None, None),
-                upper=DerivativeMap(0.5, 1.0, None, None),
+                lower=DerivativeMap(
+                    position=-0.5, velocity=-1.0, acceleration=None, jerk=None
+                ),
+                upper=DerivativeMap(
+                    position=0.5, velocity=1.0, acceleration=None, jerk=None
+                ),
             ),
             has_hardware_interface=True,
         )
-        world.add_degree_of_freedom(lean)
+        world.add_degree_of_freedom(dof=lean)
         world.add_connection(
-            ScrewAxisConnection(
+            connection=ScrewAxisConnection(
                 parent=floor,
                 child=pelvis,
                 raw_dof=lean,
                 screw_axis=ScrewAxisConnection.create_revolute_screw_axis(
-                    axis=Vector3.Y()
+                    axis=Vector3Dimensional.Y()
                 ),
-                parent_T_connection_expression=HomogeneousTransformationMatrix.from_xyz_rpy(
+                parent_T_connection_expression=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
                     z=1.0
                 ),
             )
         )
         for side, y in (("left", 0.1), ("right", -0.1)):
-            foot = Body(name=PrefixedName(f"{side}_foot"), inertial=Inertial(mass=1.0))
+            foot = Body(
+                name=PrefixedName(name=f"{side}_foot"), inertial=Inertial(mass=1.0)
+            )
             foot.collision = ShapeCollection(
-                [
+                shapes=[
                     Box(
-                        origin=HomogeneousTransformationMatrix(reference_frame=foot),
-                        scale=Scale(0.2, 0.1, 0.02),
+                        origin=HomogeneousTransformationMatrix3Dimensional(
+                            reference_frame=foot
+                        ),
+                        scale=Scale(x=0.2, y=0.1, z=0.02),
                     )
                 ],
                 reference_frame=foot,
             )
             world.add_connection(
-                FixedConnection(
+                connection=FixedConnection(
                     parent=pelvis,
                     child=foot,
-                    parent_T_connection_expression=HomogeneousTransformationMatrix.from_xyz_rpy(
+                    parent_T_connection_expression=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
                         y=y, z=-1.0
                     ),
                 )
             )
-        arm = Body(name=PrefixedName("arm"), inertial=Inertial(mass=10.0))
+        arm = Body(name=PrefixedName(name="arm"), inertial=Inertial(mass=10.0))
         reach = DegreeOfFreedom(
-            name=PrefixedName("reach"),
+            name=PrefixedName(name="reach"),
             limits=DegreeOfFreedomLimits(
-                lower=DerivativeMap(-2.0, -1.0, None, None),
-                upper=DerivativeMap(2.0, 1.0, None, None),
+                lower=DerivativeMap(
+                    position=-2.0, velocity=-1.0, acceleration=None, jerk=None
+                ),
+                upper=DerivativeMap(
+                    position=2.0, velocity=1.0, acceleration=None, jerk=None
+                ),
             ),
             has_hardware_interface=True,
         )
-        world.add_degree_of_freedom(reach)
+        world.add_degree_of_freedom(dof=reach)
         world.add_connection(
-            ScrewAxisConnection(
+            connection=ScrewAxisConnection(
                 parent=pelvis,
                 child=arm,
                 raw_dof=reach,
                 screw_axis=ScrewAxisConnection.create_prismatic_screw_axis(
-                    axis=Vector3.X()
+                    axis=Vector3Dimensional.X()
                 ),
             )
         )
-    MinimalRobot.from_world(world)
+    MinimalRobot.from_world(world=world)
     return world
 
 
@@ -131,7 +146,7 @@ def center_of_mass_ahead_of_the_feet(world: World) -> float:
     """
     :return: How far, in metres, the center of mass of the robot lies ahead of its feet.
     """
-    pelvis = world.get_body_by_name("pelvis")
+    pelvis = world.get_body_by_name(name="pelvis")
     return float(
         world.compose_center_of_mass_expression(
             branch_root=pelvis, reference_frame=world.root
@@ -156,16 +171,16 @@ def reach_forward(
     statechart.add_node(
         node=JointPositionList(
             goal_state=JointState.from_mapping(
-                {world.get_connection_by_name("pelvis_T_arm"): 1.0}
+                mapping={world.get_connection_by_name(name="pelvis_T_arm"): 1.0}
             )
         )
     )
     if balance is not None:
-        pelvis = world.get_body_by_name("pelvis")
+        pelvis = world.get_body_by_name(name="pelvis")
         statechart.add_node(
             node=CenterOfMassOverTheFeet(
                 robot_root=pelvis,
-                feet=[world.get_body_by_name(name) for name in balance.foot_names],
+                feet=[world.get_body_by_name(name=name) for name in balance.foot_names],
                 balance=balance,
             )
         )

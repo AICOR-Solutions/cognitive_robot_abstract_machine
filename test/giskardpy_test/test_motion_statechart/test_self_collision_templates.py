@@ -37,7 +37,9 @@ from giskardpy.qp.expression_templates import ExpressionTemplate
 from giskardpy.qp.qp_controller import QPController
 from giskardpy.qp.qp_controller_config import QPControllerConfig
 from krrood.symbolic_math.symbolic_math import VariableParameters
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+)
 from semantic_digital_twin.collision_checking.collision_matrix import (
     MaxAvoidedCollisionsOverride,
 )
@@ -174,16 +176,17 @@ class SelfCollisionSetUp:
         """
         manager = self.manager
         group_b_T_group_a = self.world.compose_forward_kinematics_expression(
-            contact.combination.group_b.root, contact.combination.group_a.root
+            root=contact.combination.group_b.root, tip=contact.combination.group_a.root
         )
         group_b_P_point_on_a = (
-            group_b_T_group_a @ manager.get_group_a_P_point_on_a_symbol(contact)
+            group_b_T_group_a @ manager.get_group_a_P_point_on_a_symbol(contact=contact)
         )
         group_b_V_point_on_b_to_point_on_a = (
-            group_b_P_point_on_a - manager.get_group_b_P_point_on_b_symbol(contact)
+            group_b_P_point_on_a
+            - manager.get_group_b_P_point_on_b_symbol(contact=contact)
         )
         return (
-            manager.get_group_b_V_contact_normal_symbol(contact)
+            manager.get_group_b_V_contact_normal_symbol(contact=contact)
             @ group_b_V_point_on_b_to_point_on_a
         )
 
@@ -202,13 +205,15 @@ class SelfCollisionSetUp:
             )
         }
         return [
-            replace(
-                constraint,
-                expression=directly_built[id(constraint)],
-                expression_template_instance=None,
+            (
+                replace(
+                    constraint,
+                    expression=directly_built[id(constraint)],
+                    expression_template_instance=None,
+                )
+                if id(constraint) in directly_built
+                else constraint
             )
-            if id(constraint) in directly_built
-            else constraint
             for constraint in constraints
         ]
 
@@ -257,7 +262,9 @@ def _set_up(
         None.
     :return: A compiled set-up avoiding the self and external collisions of the robot.
     """
-    robot = world.get_semantic_annotations_by_type(AbstractRobot)[0]
+    robot = world.get_semantic_annotations_by_type(
+        semantic_annotation_type=AbstractRobot
+    )[0]
     motion_control = (
         MotionControl()
         if qp_controller_config is None
@@ -322,7 +329,9 @@ def test_second_set_up_reuses_the_templates_of_the_first(robot_world: World):
 
 def test_ranks_of_one_combination_share_a_template(pr2_world_copy: World):
     pr2_world_copy.collision_manager.max_avoided_bodies_rules.append(
-        MaxAvoidedCollisionsOverride(2, set(pr2_world_copy.bodies_with_collision))
+        MaxAvoidedCollisionsOverride(
+            value=2, bodies=set(pr2_world_copy.bodies_with_collision)
+        )
     )
 
     set_up = _set_up(pr2_world_copy)
@@ -368,7 +377,7 @@ def test_a_replaced_connection_origin_rebuilds_the_templates_through_it(
 
     with pr2_world_copy.modify_world():
         connection.update_parent_T_connection(
-            parent_T_connection=HomogeneousTransformationMatrix.from_xyz_rpy(
+            parent_T_connection=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
                 x=0.01, reference_frame=connection.parent
             )
         )
@@ -398,7 +407,7 @@ def test_a_changed_collision_matrix_changes_the_constraints_but_keeps_the_templa
     allowed = first.task.avoided_contacts[0].combination
     with robot_world.modify_world():
         robot_world.collision_manager.add_ignore_collision_rule(
-            AllowCollisionBetweenGroups(
+            rule=AllowCollisionBetweenGroups(
                 body_group_a=list(allowed.group_a.bodies),
                 body_group_b=list(allowed.group_b.bodies),
             )
@@ -426,7 +435,7 @@ def test_a_changed_buffer_zone_reaches_the_constraint_of_a_kept_template(
     buffer_zone_distance = 5.0
     with robot_world.modify_world():
         robot_world.collision_manager.add_default_rule(
-            AvoidCollisionBetweenGroups(
+            rule=AvoidCollisionBetweenGroups(
                 buffer_zone_distance=buffer_zone_distance,
                 violated_distance=0.0,
                 body_group_a=list(contact.combination.group_a.bodies),
@@ -443,7 +452,7 @@ def test_a_changed_buffer_zone_reaches_the_constraint_of_a_kept_template(
     ].index(ContactKey.from_contact(contact=contact))
     second_contact = second.task.avoided_contacts[index]
     assert second.templates[index] is first.templates[0]
-    assert second.manager.get_buffer_distance_symbol(second_contact).evaluate()[
+    assert second.manager.get_buffer_distance_symbol(contact=second_contact).evaluate()[
         0
     ] == pytest.approx(buffer_zone_distance)
 

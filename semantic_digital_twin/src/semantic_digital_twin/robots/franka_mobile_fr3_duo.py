@@ -17,10 +17,10 @@ from pathlib import Path
 from krrood.patterns.called_positionally import called_positionally
 from krrood.patterns.classproperty import classproperty
 from krrood_spatial_math.spatial_types import (
-    HomogeneousTransformationMatrix,
-    Point3,
+    HomogeneousTransformationMatrix3Dimensional,
+    Point3Dimensional,
     RotationMatrix,
-    Vector3,
+    Vector3Dimensional,
 )
 from typing_extensions import Generic, Self
 
@@ -314,10 +314,10 @@ class FrankaMobileFR3DuoHeadCamera(RobotCamera[FieldOfViewCameraModel]):
     ) -> Self:
         world = robot_root._world
         mount = world.get_body_in_branch_by_name(
-            robot_root, FrankaMobileFR3DuoBody.HEAD_CAMERA_MOUNT
+            branch_root=robot_root, name=FrankaMobileFR3DuoBody.HEAD_CAMERA_MOUNT
         )
-        spine = world.get_connection_by_name(FrankaMobileFR3DuoJoint.SPINE)
-        root_T_mount = world.compute_forward_kinematics_np(robot_root, mount)
+        spine = world.get_connection_by_name(name=FrankaMobileFR3DuoJoint.SPINE)
+        root_T_mount = world.compute_forward_kinematics_np(root=robot_root, tip=mount)
         height_at_lowest_spine = (
             (root_T_mount @ [*cls.mount_P_eye, 1.0])[2]
             - spine.position
@@ -325,11 +325,13 @@ class FrankaMobileFR3DuoHeadCamera(RobotCamera[FieldOfViewCameraModel]):
         )
         travel = spine.dof.limits.upper.position - spine.dof.limits.lower.position
         optical_frame = cls.create_optical_body(
-            mount,
-            HomogeneousTransformationMatrix.from_point_rotation_matrix(
-                point=Point3(*cls.mount_P_eye),
+            mounting_body=mount,
+            parent_T_optical=HomogeneousTransformationMatrix3Dimensional.from_point_rotation_matrix(
+                point=Point3Dimensional(*cls.mount_P_eye),
                 rotation_matrix=RotationMatrix.from_vectors(
-                    x=-Vector3.Y(), y=-Vector3.Z(), z=Vector3.X()
+                    x=-Vector3Dimensional.Y(),
+                    y=-Vector3Dimensional.Z(),
+                    z=Vector3Dimensional.X(),
                 ),
             ),
         )
@@ -385,10 +387,11 @@ class FrankaMobileFR3DuoFinger(Finger, ABC):
         world = robot_root._world
         return cls(
             root=world.get_body_in_branch_by_name(
-                robot_root, cls.side.body_name(body=FrankaMobileFR3DuoArmBody.HAND)
+                branch_root=robot_root,
+                name=cls.side.body_name(body=FrankaMobileFR3DuoArmBody.HAND),
             ),
             tip=world.get_body_in_branch_by_name(
-                robot_root, cls.side.body_name(body=cls.finger_body)
+                branch_root=robot_root, name=cls.side.body_name(body=cls.finger_body)
             ),
         )
 
@@ -510,7 +513,8 @@ class FrankaMobileFR3DuoGripper(EndEffector, ServoedRobotPart, ABC):
         """
         for joint_name in FrankaMobileFR3DuoJoint.finger_joints(side=self.side):
             self._world.set_dofs_has_hardware_interface(
-                self._world.get_connection_by_name(joint_name).active_dofs, True
+                dofs=self._world.get_connection_by_name(name=joint_name).active_dofs,
+                value=True,
             )
 
     def setup_joint_states(self) -> list[JointState]:
@@ -518,28 +522,28 @@ class FrankaMobileFR3DuoGripper(EndEffector, ServoedRobotPart, ABC):
         Sets up the open and the closed state of the hand.
         """
         finger_joints = [
-            self._world.get_connection_by_name(joint_name)
+            self._world.get_connection_by_name(name=joint_name)
             for joint_name in FrankaMobileFR3DuoJoint.finger_joints(side=self.side)
         ]
         gripper_open = JointState.from_mapping(
-            name=PrefixedName("gripper_open", prefix=self.name.name),
+            name=PrefixedName(name="gripper_open", prefix=self.name.name),
             mapping={joint: self.finger_travel for joint in finger_joints},
             state_type=GripperState.OPEN,
         )
         gripper_close = JointState.from_mapping(
-            name=PrefixedName("gripper_close", prefix=self.name.name),
+            name=PrefixedName(name="gripper_close", prefix=self.name.name),
             mapping={joint: 0.0 for joint in finger_joints},
             state_type=GripperState.CLOSE,
         )
         return [gripper_open, gripper_close]
 
     @property
-    def approach_axis(self) -> Vector3:
-        return Vector3.Z(reference_frame=self.tool_frame)
+    def approach_axis(self) -> Vector3Dimensional:
+        return Vector3Dimensional.Z(reference_frame=self.tool_frame)
 
     @property
-    def closing_axis(self) -> Vector3:
-        return Vector3.Y(reference_frame=self.tool_frame)
+    def closing_axis(self) -> Vector3Dimensional:
+        return Vector3Dimensional.Y(reference_frame=self.tool_frame)
 
     @called_positionally
     @classmethod
@@ -549,10 +553,12 @@ class FrankaMobileFR3DuoGripper(EndEffector, ServoedRobotPart, ABC):
         world = robot_root._world
         return cls(
             root=world.get_body_in_branch_by_name(
-                robot_root, cls.side.body_name(body=FrankaMobileFR3DuoArmBody.FLANGE)
+                branch_root=robot_root,
+                name=cls.side.body_name(body=FrankaMobileFR3DuoArmBody.FLANGE),
             ),
             tool_frame=world.get_body_in_branch_by_name(
-                robot_root, cls.side.body_name(body=FrankaMobileFR3DuoArmBody.HAND_TCP)
+                branch_root=robot_root,
+                name=cls.side.body_name(body=FrankaMobileFR3DuoArmBody.HAND_TCP),
             ),
         )
 
@@ -654,7 +660,8 @@ class FrankaMobileFR3DuoArm(
         """
         for joint_name in FrankaMobileFR3DuoJoint.arm_joints(side=self.side):
             self._world.set_dofs_has_hardware_interface(
-                self._world.get_connection_by_name(joint_name).active_dofs, True
+                dofs=self._world.get_connection_by_name(name=joint_name).active_dofs,
+                value=True,
             )
 
     def setup_joint_states(self) -> list[JointState]:
@@ -664,12 +671,12 @@ class FrankaMobileFR3DuoArm(
         parked hand already stands above the base.
         """
         mapping = {
-            self._world.get_connection_by_name(joint_name): position
+            self._world.get_connection_by_name(name=joint_name): position
             for joint_name, position in self.park_posture.items()
         }
         return [
             JointState.from_mapping(
-                name=PrefixedName(name, prefix=self.name.name),
+                name=PrefixedName(name=name, prefix=self.name.name),
                 mapping=mapping,
                 state_type=state_type,
             )
@@ -687,10 +694,12 @@ class FrankaMobileFR3DuoArm(
         world = robot_root._world
         return cls(
             root=world.get_body_in_branch_by_name(
-                robot_root, cls.side.body_name(body=FrankaMobileFR3DuoArmBody.BASE)
+                branch_root=robot_root,
+                name=cls.side.body_name(body=FrankaMobileFR3DuoArmBody.BASE),
             ),
             tip=world.get_body_in_branch_by_name(
-                robot_root, cls.side.body_name(body=FrankaMobileFR3DuoArmBody.FLANGE)
+                branch_root=robot_root,
+                name=cls.side.body_name(body=FrankaMobileFR3DuoArmBody.FLANGE),
             ),
         )
 
@@ -775,10 +784,10 @@ class FrankaMobileFR3DuoTorso(
         Sets up the hardware interface for the spine's lifting joint.
         """
         self._world.set_dofs_has_hardware_interface(
-            self._world.get_connection_by_name(
-                FrankaMobileFR3DuoJoint.SPINE
+            dofs=self._world.get_connection_by_name(
+                name=FrankaMobileFR3DuoJoint.SPINE
             ).active_dofs,
-            True,
+            value=True,
         )
 
     @classproperty
@@ -795,7 +804,7 @@ class FrankaMobileFR3DuoTorso(
         Sets up the spine fully lowered, halfway up and fully raised, from the travel
         the description states, and parked at its :attr:`working_height`.
         """
-        spine = self._world.get_connection_by_name(FrankaMobileFR3DuoJoint.SPINE)
+        spine = self._world.get_connection_by_name(name=FrankaMobileFR3DuoJoint.SPINE)
         lowest = spine.dof.limits.lower.position
         highest = spine.dof.limits.upper.position
         torso_states = (
@@ -806,7 +815,7 @@ class FrankaMobileFR3DuoTorso(
         )
         return [
             JointState.from_mapping(
-                name=PrefixedName(name, prefix=self.name.name),
+                name=PrefixedName(name=name, prefix=self.name.name),
                 mapping={spine: height},
                 state_type=state_type,
             )
@@ -821,10 +830,10 @@ class FrankaMobileFR3DuoTorso(
         world = robot_root._world
         return cls(
             root=world.get_body_in_branch_by_name(
-                robot_root, FrankaMobileFR3DuoBody.SPINE
+                branch_root=robot_root, name=FrankaMobileFR3DuoBody.SPINE
             ),
             tip=world.get_body_in_branch_by_name(
-                robot_root, FrankaMobileFR3DuoBody.SPINE_CARRIAGE
+                branch_root=robot_root, name=FrankaMobileFR3DuoBody.SPINE_CARRIAGE
             ),
         )
 
@@ -839,8 +848,8 @@ class FrankaMobileFR3DuoMobileBase(
     """
 
     @classproperty
-    def forward_axis(cls) -> Vector3:
-        return Vector3.X()
+    def forward_axis(cls) -> Vector3Dimensional:
+        return Vector3Dimensional.X()
 
     @classproperty
     def drive_velocity_limits(cls) -> DriveVelocityLimits:
@@ -893,7 +902,7 @@ class FrankaMobileFR3DuoMobileBase(
     ) -> Self:
         return cls(
             root=robot_root._world.get_body_in_branch_by_name(
-                robot_root, FrankaMobileFR3DuoBody.BASE
+                branch_root=robot_root, name=FrankaMobileFR3DuoBody.BASE
             ),
         )
 
@@ -967,20 +976,22 @@ class FrankaMobileFR3Duo(
             "franka_mobile_fr3_duo.srdf",
         )
         self._world.collision_manager.add_ignore_collision_rule(
-            SelfCollisionMatrixRule.from_collision_srdf(srdf_path, self._world)
+            rule=SelfCollisionMatrixRule.from_collision_srdf(
+                file_path=srdf_path, world=self._world
+            )
         )
         self._world.collision_manager.add_default_rule(
-            AvoidExternalCollisions(
+            rule=AvoidExternalCollisions(
                 buffer_zone_distance=0.05, violated_distance=0.0, robot=self
             )
         )
         self._world.collision_manager.add_default_rule(
-            AvoidSelfCollisions(
+            rule=AvoidSelfCollisions(
                 buffer_zone_distance=0.03, violated_distance=0.0, robot=self
             )
         )
         self._world.collision_manager.add_default_rule(
-            AvoidExternalCollisions(
+            rule=AvoidExternalCollisions(
                 buffer_zone_distance=self.gripper_buffer_zone_distance,
                 violated_distance=0.0,
                 robot=self,

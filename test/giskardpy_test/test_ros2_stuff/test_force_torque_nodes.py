@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 
 from geometry_msgs.msg import WrenchStamped
+from rclpy.node import Node
 
 from cramph.data_types import ObservationStateValue
 from cramph.composites import Sequence, Parallel
@@ -20,12 +21,12 @@ from giskardpy.motion_statechart.ros2_nodes.topics import (
     PublishOnStart,
     WaitForMessage,
 )
-from krrood_spatial_math.spatial_types import Vector3
+from krrood_spatial_math.spatial_types import Vector3Dimensional
 from semantic_digital_twin.world import World
 from giskardpy.motion_control import MotionControl
 from giskardpy.motion_statechart.ros_context import RosNodeAccess
 from cramph.context import StatechartContext
-from cramph.executor import StatechartExecutor
+from cramph.executor import RealTimePacer, StatechartExecutor
 
 
 def test_a_force_impact_monitor_names_its_threshold_as_a_force():
@@ -37,7 +38,7 @@ def test_a_force_impact_monitor_names_its_threshold_as_a_force():
     assert "threshold" not in field_names
 
 
-def test_force_impact_node(rclpy_node):
+def test_force_impact_node(rclpy_node: Node) -> None:
     """
     A force impact monitor observes false while the measured force stays below its
     threshold, and true once a larger force arrives.
@@ -76,13 +77,14 @@ def test_force_impact_node(rclpy_node):
     executor = StatechartExecutor(
         context=StatechartContext(world=World()),
         extensions=[RosNodeAccess(ros_node=rclpy_node), MotionControl()],
+        pacer=RealTimePacer(),
     )
     statechart_copy = Statechart.from_json(data=new_json_data, context=executor.context)
     executor.compile(statechart=statechart_copy)
 
     ft_node = statechart_copy.nodes[0].nodes[0]
 
-    executor.tick_until_end(timeout=5_000)
+    executor.tick_until_end()
     statechart_copy.draw(file_name=Path("muh.pdf"))
     assert (
         statechart_copy.state_history.get_observation_history_of_node(node=ft_node)[0]
@@ -154,7 +156,9 @@ def test_a_force_direction_monitor_ignores_a_large_force_across_its_direction(
     observations = observations_of_force_monitor(
         rclpy_node=rclpy_node,
         monitor=ForceDirectionMonitor(
-            topic_name="force_across", direction=Vector3.Z(), force_threshold=60.0
+            topic_name="force_across",
+            direction=Vector3Dimensional.Z(),
+            force_threshold=60.0,
         ),
         readings=[wrench(x=200.0, z=10.0)],
     )
@@ -176,7 +180,7 @@ def test_a_force_direction_monitor_turns_true_above_its_threshold_along_its_dire
         rclpy_node=rclpy_node,
         monitor=ForceDirectionMonitor(
             topic_name="force_along",
-            direction=Vector3(0, 0, -2),
+            direction=Vector3Dimensional(0, 0, -2),
             force_threshold=60.0,
         ),
         readings=[wrench(z=-59.0), wrench(z=61.0), wrench(z=-61.0)],
@@ -196,7 +200,7 @@ def test_a_force_monitor_waits_for_readings_in_agreement(rclpy_node):
         rclpy_node=rclpy_node,
         monitor=ForceDirectionMonitor(
             topic_name="force_in_agreement",
-            direction=Vector3.X(),
+            direction=Vector3Dimensional.X(),
             force_threshold=60.0,
             readings_in_agreement=2,
         ),

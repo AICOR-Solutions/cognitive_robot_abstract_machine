@@ -47,9 +47,9 @@ from giskardpy.motion_statechart.monitors.safety_monitors import (
 )
 from krrood.entity_query_language.factories import a, variable
 from krrood_spatial_math.spatial_types import (
-    HomogeneousTransformationMatrix,
-    Point3,
-    Pose,
+    HomogeneousTransformationMatrix3Dimensional,
+    Point3Dimensional,
+    Pose3Dimensional,
 )
 from semantic_digital_twin.datastructures.camera_model import FieldOfViewCameraModel
 from semantic_digital_twin.datastructures.definitions import StaticJointState
@@ -109,7 +109,7 @@ class CubeOnTheTable:
         :param y: Where the cube's centre stands in the world frame, in metres.
         """
         self.cube.parent_connection.origin = (
-            HomogeneousTransformationMatrix.from_xyz_rpy(
+            HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
                 x=x,
                 y=y,
                 z=self.tracy.table.top_z + self.edge_length / 2,
@@ -132,11 +132,16 @@ class CubeOnTheTable:
         """
         [graspable] = [
             annotation
-            for annotation in self.world.get_semantic_annotations_by_type(IsGraspable)
+            for annotation in self.world.get_semantic_annotations_by_type(
+                semantic_annotation_type=IsGraspable
+            )
             if annotation.root is self.cube
         ]
         return GraspCandidate(
-            graspable, Pose.from_xyz_rpy(pitch=np.pi / 2, reference_frame=self.cube)
+            graspable=graspable,
+            grasp_pose=Pose3Dimensional.from_xyz_rpy(
+                pitch=np.pi / 2, reference_frame=self.cube
+            ),
         )
 
     def table_region(self) -> VolumetricBoundingBox:
@@ -145,7 +150,9 @@ class CubeOnTheTable:
         """
         top = self.tracy.table.top_z
         return VolumetricBoundingBox(
-            origin=HomogeneousTransformationMatrix(reference_frame=self.world.root),
+            origin=HomogeneousTransformationMatrix3Dimensional(
+                reference_frame=self.world.root
+            ),
             min_x=0.3,
             min_y=-0.4,
             min_z=top - 0.05,
@@ -168,9 +175,11 @@ def cube_on_the_table(tracy_context) -> CubeOnTheTable:
         world=world,
         tracy=tracy,
         cube=Body(
-            name=PrefixedName("cube"),
-            visual=ShapeCollection([Box(scale=Scale(0.05, 0.05, 0.05))]),
-            collision=ShapeCollection([Box(scale=Scale(0.05, 0.05, 0.05))]),
+            name=PrefixedName(name="cube"),
+            visual=ShapeCollection(shapes=[Box(scale=Scale(x=0.05, y=0.05, z=0.05))]),
+            collision=ShapeCollection(
+                shapes=[Box(scale=Scale(x=0.05, y=0.05, z=0.05))]
+            ),
         ),
         extensions=extensions,
     )
@@ -217,14 +226,14 @@ def joint_positions(world: World) -> np.ndarray:
         (
             TargetLeftFieldOfView(
                 camera=Camera(
-                    root=Body(name=PrefixedName("optical_frame")),
+                    root=Body(name=PrefixedName(name="optical_frame")),
                     camera_model=FieldOfViewCameraModel(
                         angular_extent=FieldOfView(
                             horizontal_angle=1.0, vertical_angle=0.8
                         )
                     ),
                 ),
-                target=Body(name=PrefixedName("cube")),
+                target=Body(name=PrefixedName(name="cube")),
             ),
             FailureCause.OUT_OF_VIEW,
         ),
@@ -256,8 +265,8 @@ def test_a_pick_in_reach_is_valid_and_leaves_the_world_where_it_was(
 
     check = validation.check(
         step=PickUpAction(
-            grasp_candidate=copy.rebind_world_entities(scene.top_down_grasp()),
-            arm=copy.rebind_world_entities(scene.tracy.left_arm),
+            grasp_candidate=copy.rebind_world_entities(obj=scene.top_down_grasp()),
+            arm=copy.rebind_world_entities(obj=scene.tracy.left_arm),
         )
     )
 
@@ -275,8 +284,8 @@ def test_a_pick_out_of_reach_fails_as_unreachable(cube_on_the_table: CubeOnTheTa
 
     check = validation.check(
         step=PickUpAction(
-            grasp_candidate=copy.rebind_world_entities(scene.top_down_grasp()),
-            arm=copy.rebind_world_entities(scene.tracy.left_arm),
+            grasp_candidate=copy.rebind_world_entities(obj=scene.top_down_grasp()),
+            arm=copy.rebind_world_entities(obj=scene.tracy.left_arm),
         )
     )
 
@@ -290,18 +299,19 @@ def test_a_step_starts_where_the_step_before_it_ended(
     scene = cube_on_the_table
     validation = scene.validation()
     copy = validation.copied_world
-    grasp = copy.rebind_world_entities(scene.top_down_grasp())
+    grasp = copy.rebind_world_entities(obj=scene.top_down_grasp())
     validation.check(
         step=PickUpAction(
-            grasp_candidate=grasp, arm=copy.rebind_world_entities(scene.tracy.left_arm)
+            grasp_candidate=grasp,
+            arm=copy.rebind_world_entities(obj=scene.tracy.left_arm),
         )
     )
 
     check = validation.check(
         step=PlaceAction(
-            arm=copy.rebind_world_entities(scene.tracy.left_arm),
+            arm=copy.rebind_world_entities(obj=scene.tracy.left_arm),
             graspable=grasp.graspable,
-            goal_pose=Pose.from_xyz_rpy(
+            goal_pose=Pose3Dimensional.from_xyz_rpy(
                 x=0.6,
                 y=-0.1,
                 z=scene.tracy.table.top_z + 0.025,
@@ -316,7 +326,7 @@ def test_a_step_starts_where_the_step_before_it_ended(
 def test_a_step_given_as_an_action_runs_as_itself(cube_on_the_table: CubeOnTheTable):
     scene = cube_on_the_table
     validation = scene.validation()
-    tracy = validation.copied_world.rebind_world_entities(scene.tracy)
+    tracy = validation.copied_world.rebind_world_entities(obj=scene.tracy)
     park = ParkArmsAction(arms=list(tracy.all_arms))
 
     check = validation.check(step=park)
@@ -332,14 +342,14 @@ def workspace_below(
     :return: The left arm's tool held below a height above Tracy's table, in the copy.
     """
     copy = validation.copied_world
-    tool = copy.rebind_world_entities(scene.tracy.left_arm).end_effector.tool_frame
+    tool = copy.rebind_world_entities(obj=scene.tracy.left_arm).end_effector.tool_frame
     return SafetyEnvelope(
         constraints=[
             WorkspaceBox(
                 constraint="Left arm workspace",
                 tool=tool,
-                minimum=Point3(-5.0, -5.0, 0.0, reference_frame=copy.root),
-                maximum=Point3(
+                minimum=Point3Dimensional(-5.0, -5.0, 0.0, reference_frame=copy.root),
+                maximum=Point3Dimensional(
                     5.0,
                     5.0,
                     scene.tracy.table.top_z + height,
@@ -359,8 +369,8 @@ def test_a_step_whose_tool_leaves_a_workspace_box_fails_as_breaking_a_safety_lim
 
     check = validation.check(
         step=PickUpAction(
-            grasp_candidate=copy.rebind_world_entities(scene.top_down_grasp()),
-            arm=copy.rebind_world_entities(scene.tracy.left_arm),
+            grasp_candidate=copy.rebind_world_entities(obj=scene.top_down_grasp()),
+            arm=copy.rebind_world_entities(obj=scene.tracy.left_arm),
         ),
         safety=workspace_below(validation, scene, 0.02),
     )
@@ -379,8 +389,8 @@ def test_a_step_whose_tool_stays_inside_a_workspace_box_is_valid(
 
     check = validation.check(
         step=PickUpAction(
-            grasp_candidate=copy.rebind_world_entities(scene.top_down_grasp()),
-            arm=copy.rebind_world_entities(scene.tracy.left_arm),
+            grasp_candidate=copy.rebind_world_entities(obj=scene.top_down_grasp()),
+            arm=copy.rebind_world_entities(obj=scene.tracy.left_arm),
         ),
         safety=workspace_below(validation, scene, 2.0),
     )
@@ -396,11 +406,11 @@ def any_arm_picking(validation: PlanValidation, scene: CubeOnTheTable) -> Statem
     :return: A pick of the cube by whichever of Tracy's arms reaches it, in the copy.
     """
     copy = validation.copied_world
-    tracy = copy.rebind_world_entities(scene.tracy)
+    tracy = copy.rebind_world_entities(obj=scene.tracy)
     return StatementNode(
         statement=a(PickUpAction)(
             arm=variable(Arm, domain=tracy.all_arms),
-            grasp_candidate=copy.rebind_world_entities(scene.top_down_grasp()),
+            grasp_candidate=copy.rebind_world_entities(obj=scene.top_down_grasp()),
         )
     )
 
@@ -414,7 +424,7 @@ def test_an_arm_left_open_is_the_one_that_reaches(cube_on_the_table: CubeOnTheTa
 
     assert check.verdict is ValidationVerdict.VALID
     assert check.grounded_action.arm is validation.copied_world.rebind_world_entities(
-        scene.tracy.right_arm
+        obj=scene.tracy.right_arm
     )
 
 
@@ -444,8 +454,8 @@ def cube_query(
     copy = validation.copied_world
     return PerceptionQuery(
         semantic_annotation=IsGraspable,
-        region=copy.rebind_world_entities(region),
-        robot=copy.rebind_world_entities(scene.tracy),
+        region=copy.rebind_world_entities(obj=region),
+        robot=copy.rebind_world_entities(obj=scene.tracy),
         world=copy,
     )
 
@@ -461,7 +471,9 @@ def test_a_detection_the_camera_sees_is_valid_and_finds_the_cube(
     )
 
     assert check.verdict is ValidationVerdict.VALID
-    assert check.found == [validation.copied_world.rebind_world_entities(scene.cube)]
+    assert check.found == [
+        validation.copied_world.rebind_world_entities(obj=scene.cube)
+    ]
 
 
 def test_a_detection_out_of_the_cameras_view_is_assumed(
@@ -469,7 +481,9 @@ def test_a_detection_out_of_the_cameras_view_is_assumed(
 ):
     scene = cube_on_the_table
     behind = VolumetricBoundingBox(
-        origin=HomogeneousTransformationMatrix(reference_frame=scene.world.root),
+        origin=HomogeneousTransformationMatrix3Dimensional(
+            reference_frame=scene.world.root
+        ),
         min_x=-3.0,
         min_y=-0.5,
         min_z=0.0,
@@ -522,11 +536,11 @@ class PerceptionSeeingTheCubeSunk(PerceptionInterface):
     """
 
     def look_for(self, query: PerceptionQuery) -> list[Detection]:
-        resting = query.world.rebind_world_entities(self.scene.cube).global_pose
+        resting = query.world.rebind_world_entities(obj=self.scene.cube).global_pose
         return [
             Detection(
                 semantic_annotation=IsGraspable,
-                pose=Pose.from_xyz_rpy(
+                pose=Pose3Dimensional.from_xyz_rpy(
                     x=float(resting.x),
                     y=float(resting.y),
                     z=float(resting.z) - self.depth,
@@ -573,12 +587,13 @@ def test_a_cube_seen_a_few_millimetres_inside_the_table_moves_clear_once_held(
     scene = cube_on_the_table
     validation = sunk_cube_validation(scene, depth=0.004, collision_avoidance=True)
     copy = validation.copied_world
-    tracy = copy.rebind_world_entities(scene.tracy)
+    tracy = copy.rebind_world_entities(obj=scene.tracy)
     validation.check_detection(
         query=cube_query(validation, scene, scene.table_region())
     )
     copy.move_branch(
-        copy.rebind_world_entities(scene.cube), tracy.left_arm.end_effector.tool_frame
+        branch_root=copy.rebind_world_entities(obj=scene.cube),
+        new_parent=tracy.left_arm.end_effector.tool_frame,
     )
 
     check = validation.check(step=ParkArmsAction(arms=list(tracy.all_arms)))
@@ -608,7 +623,7 @@ def test_a_cube_seen_inside_the_table_is_raised_onto_it(
     assert check.verdict is ValidationVerdict.VALID
     [cube] = check.found
     clearance = Detection(
-        semantic_annotation=IsGraspable, pose=Pose()
+        semantic_annotation=IsGraspable, pose=Pose3Dimensional()
     ).clearance_above_surface
     assert lowest_height(cube, validation.copied_world) == pytest.approx(
         scene.tracy.table.top_z + clearance, abs=1e-6
@@ -647,7 +662,7 @@ def sunk_detection(scene: CubeOnTheTable, x: float, depth: float) -> Detection:
     """
     return Detection(
         semantic_annotation=IsGraspable,
-        pose=Pose.from_xyz_rpy(
+        pose=Pose3Dimensional.from_xyz_rpy(
             x=x,
             y=0.1,
             z=scene.tracy.table.top_z + scene.edge_length / 2 - depth,

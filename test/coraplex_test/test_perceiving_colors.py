@@ -26,7 +26,10 @@ from coraplex.perception import (
 from coraplex.robot_plans.actions.core.misc import DetectAction
 from coraplex.robot_plans.plan_transformations import DetectWithRoboKudo
 from cramph.data_types import LifeCycleValue
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix, Pose
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+    Pose3Dimensional,
+)
 from semantic_digital_twin.datastructures.definitions import StaticJointState
 from semantic_digital_twin.datastructures.prefixed_name import PrefixedName
 from semantic_digital_twin.robots.tracy import Tracy
@@ -90,22 +93,24 @@ class CubesOnTheTable:
         """
         scale = Scale(*[self.edge_length] * 3)
         body = Body(
-            name=PrefixedName(name),
-            visual=ShapeCollection([Box(scale=scale, color=color)]),
-            collision=ShapeCollection([Box(scale=scale)]),
+            name=PrefixedName(name=name),
+            visual=ShapeCollection(shapes=[Box(scale=scale, color=color)]),
+            collision=ShapeCollection(shapes=[Box(scale=scale)]),
         )
         with self.world.modify_world():
             self.world.add_connection(
-                Connection6DoF.create_with_dofs(
+                connection=Connection6DoF.create_with_dofs(
                     world=self.world, parent=self.world.root, child=body
                 )
             )
-            self.world.add_semantic_annotation(Milk(root=body))
-        body.parent_connection.origin = HomogeneousTransformationMatrix.from_xyz_rpy(
-            x=x,
-            y=y,
-            z=self.tracy.table.top_z + self.edge_length / 2,
-            reference_frame=self.world.root,
+            self.world.add_semantic_annotation(semantic_annotation=Milk(root=body))
+        body.parent_connection.origin = (
+            HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+                x=x,
+                y=y,
+                z=self.tracy.table.top_z + self.edge_length / 2,
+                reference_frame=self.world.root,
+            )
         )
         return body
 
@@ -139,7 +144,9 @@ def table_without_cubes(tracy_context) -> CubesOnTheTable:
         tracy=tracy,
         cubes={},
         table_region=VolumetricBoundingBox(
-            origin=HomogeneousTransformationMatrix(reference_frame=world.root),
+            origin=HomogeneousTransformationMatrix3Dimensional(
+                reference_frame=world.root
+            ),
             min_x=0.3,
             min_y=-0.4,
             min_z=top - 0.05,
@@ -240,7 +247,7 @@ def test_a_detection_of_a_color_moves_the_cube_of_that_color(
 
     [annotation] = Detection(
         semantic_annotation=Milk,
-        pose=Pose.from_xyz_rpy(
+        pose=Pose3Dimensional.from_xyz_rpy(
             *perceived_position, reference_frame=three_cubes.world.root
         ),
         color=ColorName.RED,
@@ -347,7 +354,7 @@ def detection_at(
     """
     return Detection(
         semantic_annotation=Milk,
-        pose=Pose.from_xyz_rpy(
+        pose=Pose3Dimensional.from_xyz_rpy(
             x=x,
             y=y,
             z=scene.tracy.table.top_z + scene.edge_length / 2,
@@ -507,7 +514,9 @@ def region_out_of_view(three_cubes: CubesOnTheTable) -> VolumetricBoundingBox:
         "green_cube", Color.from_rgba(red=0.1, green=0.8, blue=0.1), x=0.6, y=0.7
     )
     return VolumetricBoundingBox(
-        origin=HomogeneousTransformationMatrix(reference_frame=three_cubes.world.root),
+        origin=HomogeneousTransformationMatrix3Dimensional(
+            reference_frame=three_cubes.world.root
+        ),
         min_x=0.5,
         min_y=0.6,
         min_z=top - 0.05,

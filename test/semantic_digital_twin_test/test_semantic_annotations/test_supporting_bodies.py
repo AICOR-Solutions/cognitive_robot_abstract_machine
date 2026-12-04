@@ -10,7 +10,10 @@ from dataclasses import dataclass
 
 import pytest
 
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix, Pose
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+    Pose3Dimensional,
+)
 from semantic_digital_twin.semantic_annotations.mixins import IsGraspable
 from semantic_digital_twin.specifications.connections import (
     Connection6DoFSpecification,
@@ -70,23 +73,23 @@ def box_at(*, size: tuple[float, float, float], x: float, y: float, z: float) ->
     :return: A box of `size` whose centre stands at x, y, z in its body's frame.
     """
     return Box(
-        scale=Scale(*size),
-        origin=HomogeneousTransformationMatrix.from_xyz_rpy(x, y, z),
+        scale=Scale(x=size[0], y=size[1], z=size[2]),
+        origin=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(x=x, y=y, z=z),
     )
 
 
 @pytest.fixture
 def part_on_a_table() -> PartOnATable:
-    world = World.create_with_root_body("map")
+    world = World.create_with_root_body(root_body_name="map")
     table_height = 0.75
     table = BodySpecification.box(
-        "table",
-        Scale(0.6, 1.2, 0.04),
-        origin=HomogeneousTransformationMatrix.from_xyz_rpy(z=-0.02),
+        name="table",
+        scale=Scale(x=0.6, y=1.2, z=0.04),
+        origin=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(z=-0.02),
     ).spawn(
-        world,
-        parent_T_self=HomogeneousTransformationMatrix.from_xyz_rpy(
-            1.0, 0, table_height
+        world=world,
+        parent_T_self=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+            x=1.0, y=0, z=table_height
         ),
     )
     walls = [
@@ -94,31 +97,35 @@ def part_on_a_table() -> PartOnATable:
     ] + [box_at(size=(0.16, 0.027, 0.13), x=0, y=y, z=0.065) for y in (-0.135, 0.135)]
     tote_shapes = [box_at(size=(0.17, 0.25, 0.017), x=0, y=0, z=0.0085), *walls]
     tote = Body(
-        name=PrefixedName("tote"),
-        collision=ShapeCollection(tote_shapes),
-        visual=ShapeCollection(tote_shapes),
+        name=PrefixedName(name="tote"),
+        collision=ShapeCollection(shapes=tote_shapes),
+        visual=ShapeCollection(shapes=tote_shapes),
     )
     with world.modify_world():
         world.add_connection(
-            Connection6DoF.create_with_dofs(world=world, parent=world.root, child=tote)
+            connection=Connection6DoF.create_with_dofs(
+                world=world, parent=world.root, child=tote
+            )
         )
-    tote.parent_connection.origin = HomogeneousTransformationMatrix.from_xyz_rpy(
-        1.0, 0.3, table_height, reference_frame=world.root
+    tote.parent_connection.origin = (
+        HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+            x=1.0, y=0.3, z=table_height, reference_frame=world.root
+        )
     )
     part = BodySpecification.box(
-        "part",
-        Scale(0.015, 0.015, 0.0065),
-        origin=HomogeneousTransformationMatrix.from_xyz_rpy(z=0.00325),
+        name="part",
+        scale=Scale(x=0.015, y=0.015, z=0.0065),
+        origin=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(z=0.00325),
         connection_specification=Connection6DoFSpecification(),
     ).spawn(
-        world,
-        parent_T_self=HomogeneousTransformationMatrix.from_xyz_rpy(
-            0.9, -0.1, table_height
+        world=world,
+        parent_T_self=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+            x=0.9, y=-0.1, z=table_height
         ),
     )
     with world.modify_world():
         graspable = IsGraspable(root=part)
-        world.add_semantic_annotation(graspable)
+        world.add_semantic_annotation(semantic_annotation=graspable)
     return PartOnATable(world=world, table=table, tote=tote, part=graspable)
 
 
@@ -129,7 +136,7 @@ def test_a_part_lying_on_a_table_rests_on_the_table(part_on_a_table: PartOnATabl
     scene = part_on_a_table
 
     supports = scene.part.find_supporting_bodies(
-        root_pose=Pose(reference_frame=scene.part.root)
+        root_pose=Pose3Dimensional(reference_frame=scene.part.root)
     )
 
     assert supports == [scene.table]
@@ -137,8 +144,8 @@ def test_a_part_lying_on_a_table_rests_on_the_table(part_on_a_table: PartOnATabl
 
 def test_a_part_held_above_the_table_rests_on_nothing(part_on_a_table: PartOnATable):
     scene = part_on_a_table
-    above = Pose.from_xyz_rpy(
-        0.9, -0.1, scene.table_height + 0.02, reference_frame=scene.world.root
+    above = Pose3Dimensional.from_xyz_rpy(
+        x=0.9, y=-0.1, z=scene.table_height + 0.02, reference_frame=scene.world.root
     )
 
     assert scene.part.find_supporting_bodies(root_pose=above) == []
@@ -149,10 +156,10 @@ def test_a_part_beside_a_body_does_not_rest_on_it(part_on_a_table: PartOnATable)
     The tote's wall reaches past the part's underside beside it, not up to it.
     """
     scene = part_on_a_table
-    beside_the_wall = Pose.from_xyz_rpy(
-        1.0 - 0.09 - 0.009 - 0.0076,
-        0.3,
-        scene.table_height,
+    beside_the_wall = Pose3Dimensional.from_xyz_rpy(
+        x=1.0 - 0.09 - 0.009 - 0.0076,
+        y=0.3,
+        z=scene.table_height,
         reference_frame=scene.world.root,
     )
 
@@ -166,7 +173,7 @@ def test_a_part_set_down_into_a_tote_rests_on_its_floor_alone(
     part_on_a_table: PartOnATable,
 ):
     scene = part_on_a_table
-    on_the_floor = Pose.from_xyz_rpy(
+    on_the_floor = Pose3Dimensional.from_xyz_rpy(
         z=scene.tote_floor_thickness, reference_frame=scene.tote
     )
 
@@ -179,19 +186,19 @@ def test_a_part_set_down_across_two_cradles_rests_on_both(
     scene = part_on_a_table
     cradles = [
         BodySpecification.box(
-            f"cradle_{index}",
-            Scale(0.04, 0.004, 0.04),
-            origin=HomogeneousTransformationMatrix.from_xyz_rpy(z=0.02),
+            name=f"cradle_{index}",
+            scale=Scale(x=0.04, y=0.004, z=0.04),
+            origin=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(z=0.02),
         ).spawn(
-            scene.world,
-            parent_T_self=HomogeneousTransformationMatrix.from_xyz_rpy(
-                0.8, y, scene.table_height
+            world=scene.world,
+            parent_T_self=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+                x=0.8, y=y, z=scene.table_height
             ),
         )
         for index, y in enumerate((-0.005, 0.005))
     ]
-    across = Pose.from_xyz_rpy(
-        0.8, 0, scene.table_height + 0.04, reference_frame=scene.world.root
+    across = Pose3Dimensional.from_xyz_rpy(
+        x=0.8, y=0, z=scene.table_height + 0.04, reference_frame=scene.world.root
     )
 
     assert set(scene.part.find_supporting_bodies(root_pose=across)) == set(cradles)
@@ -204,7 +211,7 @@ def test_the_box_around_a_part_stays_where_the_part_stands_however_often_it_is_r
     part_on_a_table: PartOnATable,
 ):
     scene = part_on_a_table
-    where_it_stands = Pose(reference_frame=scene.part.root)
+    where_it_stands = Pose3Dimensional(reference_frame=scene.part.root)
 
     first = scene.part.collision_bounds(root_pose=where_it_stands)
     second = scene.part.collision_bounds(root_pose=where_it_stands)
@@ -220,7 +227,7 @@ def test_a_part_on_a_table_rests_on_a_flat_body(part_on_a_table: PartOnATable):
     scene = part_on_a_table
 
     supports = scene.part.find_flat_supporting_bodies(
-        root_pose=Pose(reference_frame=scene.part.root)
+        root_pose=Pose3Dimensional(reference_frame=scene.part.root)
     )
 
     assert supports == [scene.table]
@@ -230,7 +237,7 @@ def test_a_tote_whose_walls_rise_above_its_floor_is_no_flat_support(
     part_on_a_table: PartOnATable,
 ):
     scene = part_on_a_table
-    on_the_floor = Pose.from_xyz_rpy(
+    on_the_floor = Pose3Dimensional.from_xyz_rpy(
         z=scene.tote_floor_thickness, reference_frame=scene.tote
     )
 

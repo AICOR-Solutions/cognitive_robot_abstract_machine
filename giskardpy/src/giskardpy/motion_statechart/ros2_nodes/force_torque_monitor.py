@@ -11,7 +11,7 @@ from geometry_msgs.msg import WrenchStamped
 
 from giskardpy.motion_statechart.ros2_nodes.topics import TopicSubscriberNode
 from cramph.data_types import ObservationStateValue
-from krrood_spatial_math.spatial_types import Vector3
+from krrood_spatial_math.spatial_types import Vector3Dimensional
 
 
 @dataclass(eq=False, repr=False, kw_only=True)
@@ -119,7 +119,7 @@ class ForceDirectionMonitor(ForceTorqueNode):
     :attr:`force_threshold`, such as the push back of a part pressed into place.
     """
 
-    direction: Vector3
+    direction: Vector3Dimensional
     """
     The direction in the sensor's frame along which the force is measured; only its
     sense counts, not its length.

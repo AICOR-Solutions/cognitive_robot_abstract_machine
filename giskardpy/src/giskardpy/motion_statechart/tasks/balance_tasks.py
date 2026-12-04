@@ -19,7 +19,10 @@ from giskardpy.motion_statechart.forward_kinematics_binding import (
 )
 from giskardpy.motion_statechart.graph_node import MotionNodeArtifacts, Task
 from giskardpy.motion_statechart.weights import DefaultWeights, VelocityScale
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix, Point3
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+    Point3Dimensional,
+)
 from semantic_digital_twin.datastructures.prefixed_name import PrefixedName
 from semantic_digital_twin.robots.walking import StandingBalance
 from semantic_digital_twin.world_description.kinematic_chain import KinematicChain
@@ -38,7 +41,7 @@ class FloorPlan:
     faces, measured from the point midway between its feet.
     """
 
-    origin: Point3
+    origin: Point3Dimensional
     """
     The point midway between the feet, in the world's root frame.
     """
@@ -48,7 +51,7 @@ class FloorPlan:
     The horizontal unit vector the robot faces along, in the world's root frame.
     """
 
-    def coordinates(self, *, point: Point3) -> tuple[sm.Scalar, sm.Scalar]:
+    def coordinates(self, *, point: Point3Dimensional) -> tuple[sm.Scalar, sm.Scalar]:
         """
         :param point: A point in the world's root frame.
         :return: How far the point lies ahead of and to the left of :attr:`origin`.
@@ -107,7 +110,7 @@ class CenterOfMassOverTheFeet(Task):
         """
         super().set_up()
         self._root_pose = ForwardKinematicsBinding(
-            name=PrefixedName("root_pose", str(self.name)),
+            name=PrefixedName(name="root_pose", prefix=str(self.name)),
             kinematic_chain=KinematicChain(
                 root=self.context.world.root, tip=self.robot_root
             ),
@@ -140,7 +143,7 @@ class CenterOfMassOverTheFeet(Task):
         world = self.context.world
         center_of_mass = floor_plan.coordinates(
             point=self._root_pose.root_T_tip.dot(
-                world.compose_center_of_mass_expression(
+                other=world.compose_center_of_mass_expression(
                     branch_root=self.robot_root, reference_frame=self.robot_root
                 )
             )
@@ -169,7 +172,7 @@ class CenterOfMassOverTheFeet(Task):
         """
         world = self.context.world
         feet = [self._world_T_body(body=foot).position for foot in self.feet]
-        origin = Point3(
+        origin = Point3Dimensional(
             *(sum(foot[axis] for foot in feet) / len(feet) for axis in range(3)),
             reference_frame=world.root,
         )
@@ -177,23 +180,25 @@ class CenterOfMassOverTheFeet(Task):
         length = sm.sqrt(facing.x**2 + facing.y**2)
         return FloorPlan(origin=origin, forward=(facing.x / length, facing.y / length))
 
-    def _world_T_body(self, *, body: Body) -> HomogeneousTransformationMatrix:
+    def _world_T_body(
+        self, *, body: Body
+    ) -> HomogeneousTransformationMatrix3Dimensional:
         """
         :return: The pose of `body` in the world, moved by the robot's joints only.
         """
         return self._root_pose.root_T_tip.dot(
-            self.context.world.compose_forward_kinematics_expression(
-                self.robot_root, body
+            other=self.context.world.compose_forward_kinematics_expression(
+                root=self.robot_root, tip=body
             )
         )
 
-    def _corners_of_the_feet(self) -> list[Point3]:
+    def _corners_of_the_feet(self) -> list[Point3Dimensional]:
         """
         :return: The corners of the box around each foot's collision shapes, in the
             world's root frame.
         """
         return [
-            self._world_T_body(body=foot).dot(corner)
+            self._world_T_body(body=foot).dot(other=corner)
             for foot in self.feet
             for corner in foot.collision.as_bounding_box_collection_in_frame(foot)
             .bounding_box()
