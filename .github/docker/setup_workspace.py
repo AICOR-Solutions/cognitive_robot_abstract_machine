@@ -1,8 +1,3 @@
-"""
-Sets up the ROS 2 workspace CRAM builds on: the system packages it needs, the
-repositories cloned into it and their colcon build.
-"""
-
 import subprocess
 import os
 import shutil

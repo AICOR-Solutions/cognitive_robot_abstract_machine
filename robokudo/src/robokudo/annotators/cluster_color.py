@@ -111,11 +111,10 @@ class ClusterColorAnnotator(BaseAnnotator):
 
             def chromatic_hue_upper_bounds(self) -> dict[Color, float]:
                 """
-                :return: :attr:`hue_upper_bounds`, or else the evenly divided hue circle.
+                :return: :attr:`hue_upper_bounds` from red to magenta, or else the evenly
+                    divided hue circle.
                 """
-                if self.hue_upper_bounds is not None:
-                    return dict(self.hue_upper_bounds)
-                return {
+                evenly_divided = {
                     color: index * self.color_range + self.color_range / 2 + 0.5
                     for index, color in enumerate(
                         (
@@ -128,6 +127,9 @@ class ClusterColorAnnotator(BaseAnnotator):
                         )
                     )
                 }
+                if self.hue_upper_bounds is None:
+                    return evenly_divided
+                return {color: self.hue_upper_bounds[color] for color in evenly_divided}
 
         # Overwrite the parameters explicitly to enable auto-completion
         parameters = Parameters()
@@ -203,18 +205,7 @@ class ClusterColorAnnotator(BaseAnnotator):
             max_value_black=self.descriptor.parameters.max_value_black,
             min_value_white=self.descriptor.parameters.min_value_white,
             hue_intervals=np.array(
-                [
-                    self.color_hue_positions[color]
-                    for color in (
-                        Color.RED,
-                        Color.YELLOW,
-                        Color.GREEN,
-                        Color.CYAN,
-                        Color.BLUE,
-                        Color.MAGENTA,
-                    )
-                ],
-                dtype=np.float64,
+                list(self.color_hue_positions.values()), dtype=np.float64
             ),
         )
 

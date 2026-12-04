@@ -8,7 +8,7 @@ from __future__ import annotations
 # %% Imports
 import math
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import numpy as np
 import py_trees
@@ -18,7 +18,6 @@ from py_trees.behaviour import Behaviour
 from scipy.spatial.transform import Rotation
 from sensor_msgs.msg import Image
 
-import rclpy
 from rclpy.action import ActionClient
 from rclpy.executors import SingleThreadedExecutor
 
@@ -332,19 +331,17 @@ def ask_for_objects(node, requested_object=None) -> list:
     query_messages = pytest.importorskip("robokudo_msgs.action")
     client = ActionClient(node, query_messages.Query, "robokudo/query")
     assert client.wait_for_server(timeout_sec=10.0)
-    designators = ask_client_for_objects(client, node, requested_object)
+    answer = ask_for_an_answer(node, client, requested_object)
     client.destroy()
-    return designators
+    return list(answer.result.res)
 
 
-def ask_client_for_objects(client: ActionClient, node, requested_object=None) -> list:
+def ask_for_an_answer(node, client: ActionClient, requested_object=None):
     """
-    Send one query through a client of RoboKudo's query action whose server is up.
-
-    :param client: The client of RoboKudo's query action.
     :param node: The node the client is created on.
+    :param client: The client of RoboKudo's query action, its server up.
     :param requested_object: The object designator asked for, None for any object.
-    :return: The object designators of the answer.
+    :return: How the query ended: its status and its result.
     """
     query_messages = pytest.importorskip("robokudo_msgs.action")
     executor = SingleThreadedExecutor(context=node.context)
@@ -357,7 +354,7 @@ def ask_client_for_objects(client: ActionClient, node, requested_object=None) ->
     result_future = goal_handle_future.result().get_result_async()
     executor.spin_until_future_complete(result_future, timeout_sec=30.0)
     executor.remove_node(node)
-    return list(result_future.result().result.res)
+    return result_future.result()
 
 
 def test_a_query_is_answered_with_the_cubes_in_the_world_frame(
@@ -462,11 +459,15 @@ class UnregisterTheDepthOfTheFirstFrame(BaseAnnotator):
         return py_trees.common.Status.SUCCESS
 
 
-@dataclass
-class AnalysisEngineWithAnUnregisteredFirstFrame(AnalysisEngine):
+@dataclass(kw_only=True)
+class AnalysisEngineWithAnAnnotatorBeforePreprocessing(AnalysisEngine):
     """
-    The cube localization, its first frame with a depth image not registered to the
-    color image.
+    The cube localization with one more annotator right before the image preprocessor.
+    """
+
+    annotator_before_preprocessing: BaseAnnotator
+    """
+    The annotator inserted.
     """
 
     def perception_annotators(self) -> list[Behaviour]:
@@ -476,25 +477,8 @@ class AnalysisEngineWithAnUnregisteredFirstFrame(AnalysisEngine):
             for index, annotator in enumerate(annotators)
             if isinstance(annotator, ImagePreprocessorAnnotator)
         ]
-        annotators.insert(preprocessor_index, UnregisterTheDepthOfTheFirstFrame())
+        annotators.insert(preprocessor_index, self.annotator_before_preprocessing)
         return annotators
-
-
-def ask_for_an_answer(node, client: ActionClient):
-    """
-    :param node: The node the client is created on.
-    :param client: The client of RoboKudo's query action, its server up.
-    :return: How the query for any object ended: its status and its result.
-    """
-    query_messages = pytest.importorskip("robokudo_msgs.action")
-    executor = SingleThreadedExecutor(context=node.context)
-    executor.add_node(node)
-    goal_handle_future = client.send_goal_async(query_messages.Query.Goal())
-    executor.spin_until_future_complete(goal_handle_future, timeout_sec=30.0)
-    result_future = goal_handle_future.result().get_result_async()
-    executor.spin_until_future_complete(result_future, timeout_sec=30.0)
-    executor.remove_node(node)
-    return result_future.result()
 
 
 @pytest.mark.parametrize("cube_scene", [0], indirect=True)
@@ -507,7 +491,9 @@ def test_a_query_after_one_on_an_unregistered_depth_image_is_answered(
     """
     query_messages = pytest.importorskip("robokudo_msgs.action")
     service = QueryService(
-        analysis_engine=AnalysisEngineWithAnUnregisteredFirstFrame(),
+        analysis_engine=AnalysisEngineWithAnAnnotatorBeforePreprocessing(
+            annotator_before_preprocessing=UnregisterTheDepthOfTheFirstFrame()
+        ),
         world=cube_scene.world,
     )
     service.start()
@@ -555,31 +541,6 @@ class RaiseOnEveryFrame(BaseAnnotator):
         raise self.exception
 
 
-@dataclass
-class AnalysisEngineRaisingOnEveryFrame(AnalysisEngine):
-    """
-    The cube localization with an annotator raising on every frame before the image
-    preprocessor.
-    """
-
-    exception: Exception = field(
-        default_factory=lambda: RaisedInTheTick("the frame cannot be read")
-    )
-    """
-    The exception the annotator raises.
-    """
-
-    def perception_annotators(self) -> list[Behaviour]:
-        annotators = super().perception_annotators()
-        [preprocessor_index] = [
-            index
-            for index, annotator in enumerate(annotators)
-            if isinstance(annotator, ImagePreprocessorAnnotator)
-        ]
-        annotators.insert(preprocessor_index, RaiseOnEveryFrame(self.exception))
-        return annotators
-
-
 @pytest.mark.parametrize("cube_scene", [0], indirect=True)
 @pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
 def test_a_query_whose_frame_ends_the_tick_thread_is_aborted_at_once_naming_why(
@@ -591,7 +552,10 @@ def test_a_query_whose_frame_ends_the_tick_thread_is_aborted_at_once_naming_why(
     as failed.
     """
     query_messages = pytest.importorskip("robokudo_msgs.action")
-    analysis_engine = AnalysisEngineRaisingOnEveryFrame()
+    exception = RaisedInTheTick("the frame cannot be read")
+    analysis_engine = AnalysisEngineWithAnAnnotatorBeforePreprocessing(
+        annotator_before_preprocessing=RaiseOnEveryFrame(exception)
+    )
     service = QueryService(analysis_engine=analysis_engine, world=cube_scene.world)
     service.start()
     client = ActionClient(node, query_messages.Query, "robokudo/query")
@@ -604,7 +568,7 @@ def test_a_query_whose_frame_ends_the_tick_thread_is_aborted_at_once_naming_why(
     service.stop()
 
     assert aborted.status == GoalStatus.STATUS_ABORTED
-    assert str(analysis_engine.exception) in aborted.result.text_result
+    assert str(exception) in aborted.result.text_result
     assert took < 5.0
     assert service.thread_failed.is_set()
-    assert service.thread_failure.reason is analysis_engine.exception
+    assert service.thread_failure.reason is exception

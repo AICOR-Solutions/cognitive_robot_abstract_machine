@@ -48,7 +48,7 @@ from semantic_digital_twin.datastructures.camera_rendering import (
 from semantic_digital_twin.exceptions import InvalidCameraDistortionError
 from semantic_digital_twin.robots.tracy import Tracy, TracyCamera
 
-from .test_tracy_cubes import CubeScene, ask_client_for_objects, build_cube_scene
+from .test_tracy_cubes import CubeScene, ask_for_an_answer, build_cube_scene
 
 pytestmark = pytest.mark.skipif(
     not Tracy.is_description_installed(),
@@ -244,17 +244,18 @@ How long the perception process may take to stop once it receives SIGTERM, in se
 """
 
 
-@pytest.fixture
-def perception_process(
-    request: pytest.FixtureRequest, settings_file: Path, camera_driver: CameraStream
-) -> Iterator[PerceptionClient]:
+def start_perception_process(
+    settings_file: Path, client_name: str, **popen_arguments: Any
+) -> PerceptionClient:
     """
-    Run Tracy's cube localization through the real camera in a process of its own, one
-    per test so that each query reaches an idle analysis engine.
+    Run Tracy's cube localization through the real camera in a process of its own.
 
+    :param settings_file: The settings the process reads.
+    :param client_name: Name of the node of the client.
+    :param popen_arguments: Further arguments of :class:`subprocess.Popen`.
     :return: A client of its query action, once its server is up.
     """
-    node = rclpy.create_node("tracy_cubes_perception_client")
+    node = rclpy.create_node(client_name)
     client = ActionClient(node, query_messages.Query, "robokudo/query")
     process = subprocess.Popen(
         [
@@ -265,17 +266,32 @@ def perception_process(
             str(settings_file),
         ],
         env=os.environ.copy(),
+        **popen_arguments,
     )
-    request.addfinalizer(process.kill)
     started = time.monotonic()
     while not client.wait_for_server(timeout_sec=1.0):
         assert process.poll() is None, "the perception process ended"
         assert time.monotonic() - started < 180.0
-    yield PerceptionClient(node=node, client=client, process=process)
-    process.terminate()
-    assert process.wait(timeout=stopping_time) == 0
-    client.destroy()
-    node.destroy_node()
+    return PerceptionClient(node=node, client=client, process=process)
+
+
+@pytest.fixture
+def perception_process(
+    request: pytest.FixtureRequest, settings_file: Path, camera_driver: CameraStream
+) -> Iterator[PerceptionClient]:
+    """
+    :return: A client of the cube localization's process, one per test so that each
+        query reaches an idle analysis engine.
+    """
+    perception = start_perception_process(
+        settings_file, "tracy_cubes_perception_client"
+    )
+    request.addfinalizer(perception.process.kill)
+    yield perception
+    perception.process.terminate()
+    assert perception.process.wait(timeout=stopping_time) == 0
+    perception.client.destroy()
+    perception.node.destroy_node()
 
 
 # %% answering queries
@@ -284,9 +300,9 @@ def perception_process(
 def test_every_cube_is_localized_in_tracys_world_frame(
     cube_scene: CubeScene, perception_process: PerceptionClient
 ) -> None:
-    designators = ask_client_for_objects(
-        perception_process.client, perception_process.node
-    )
+    designators = ask_for_an_answer(
+        perception_process.node, perception_process.client
+    ).result.res
 
     for cube in cube_scene.cubes:
         [match] = [
@@ -316,9 +332,9 @@ def test_every_cube_is_localized_in_tracys_world_frame(
 def test_every_cube_is_localized_in_the_frame_tf_names_tracys_root_link(
     cube_scene: CubeScene, perception_process: PerceptionClient
 ) -> None:
-    designators = ask_client_for_objects(
-        perception_process.client, perception_process.node
-    )
+    designators = ask_for_an_answer(
+        perception_process.node, perception_process.client
+    ).result.res
 
     assert {
         pose.header.frame_id for designator in designators for pose in designator.pose
@@ -330,11 +346,11 @@ def test_a_query_for_a_color_is_answered_with_the_cube_of_that_color_only(
 ) -> None:
     red = SemanticColorName.RED.name.lower()
 
-    designators = ask_client_for_objects(
-        perception_process.client,
+    designators = ask_for_an_answer(
         perception_process.node,
+        perception_process.client,
         designator_messages.ObjectDesignator(type="block", color=[red]),
-    )
+    ).result.res
 
     [red_cube] = [
         cube for cube in cube_scene.cubes if cube.color_name.name.lower() == red
@@ -482,29 +498,15 @@ def test_a_calibration_that_cannot_be_read_aborts_the_query_and_ends_the_process
     with pytest.raises(InvalidCameraDistortionError) as reading:
         RosCameraModelAdapter.from_camera_info(camera_info=unreadable)
     monkeypatch.setattr(camera_driver, "camera_info", unreadable)
-    node = rclpy.create_node("tracy_cubes_unreadable_calibration_client")
-    client = ActionClient(node, query_messages.Query, "robokudo/query")
-    process = subprocess.Popen(
-        [
-            sys.executable,
-            "-m",
-            "robokudo.scripts.perceive_tracy_cubes",
-            "--settings",
-            str(settings_file),
-        ],
-        env=os.environ.copy(),
+    perception = start_perception_process(
+        settings_file, "tracy_cubes_unreadable_calibration_client"
     )
-    request.addfinalizer(process.kill)
-    perception = PerceptionClient(node=node, client=client, process=process)
-    started = time.monotonic()
-    while not client.wait_for_server(timeout_sec=1.0):
-        assert process.poll() is None, "the perception process ended"
-        assert time.monotonic() - started < 180.0
+    request.addfinalizer(perception.process.kill)
 
     aborted = wait_for_result(perception, send_query(perception))
-    exit_code = process.wait(timeout=stopping_time)
-    client.destroy()
-    node.destroy_node()
+    exit_code = perception.process.wait(timeout=stopping_time)
+    perception.client.destroy()
+    perception.node.destroy_node()
 
     assert aborted.status == GoalStatus.STATUS_ABORTED
     assert reading.value.error_message() in aborted.result.text_result
@@ -528,34 +530,21 @@ def test_a_depth_image_not_registered_to_the_color_image_is_logged(
     )
     unregistered.header = depth.header
     log_file = tmp_path / "perception.log"
-    node = rclpy.create_node("tracy_cubes_unregistered_depth_client")
-    client = ActionClient(node, query_messages.Query, "robokudo/query")
     with log_file.open("w") as log:
-        process = subprocess.Popen(
-            [
-                sys.executable,
-                "-m",
-                "robokudo.scripts.perceive_tracy_cubes",
-                "--settings",
-                str(settings_file),
-            ],
-            env=os.environ.copy(),
+        perception = start_perception_process(
+            settings_file,
+            "tracy_cubes_unregistered_depth_client",
             stdout=log,
             stderr=subprocess.STDOUT,
         )
-    perception = PerceptionClient(node=node, client=client, process=process)
-    started = time.monotonic()
-    while not client.wait_for_server(timeout_sec=1.0):
-        assert process.poll() is None, "the perception process ended"
-        assert time.monotonic() - started < 180.0
     show_depth(camera_driver, perception, unregistered)
     send_query(perception)
     started = time.monotonic()
     while "register the depth image" not in log_file.read_text():
         assert time.monotonic() - started < 20.0, log_file.read_text()[-2000:]
         time.sleep(0.5)
-    process.kill()
-    process.wait()
+    perception.process.kill()
+    perception.process.wait()
     show_depth(camera_driver, perception, depth)
-    client.destroy()
-    node.destroy_node()
+    perception.client.destroy()
+    perception.node.destroy_node()

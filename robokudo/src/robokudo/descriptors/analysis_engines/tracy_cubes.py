@@ -77,14 +77,6 @@ class TableTopRegion:
     Height above the world origin, in metres, of the table top the cubes stand on.
     """
 
-    @classmethod
-    def from_json(cls, *, data: dict[str, float]) -> Self:
-        """
-        :param data: The region's fields by name.
-        :return: The region written in the data.
-        """
-        return cls(**data)
-
 
 @dataclass(kw_only=True)
 class CubeClusters:
@@ -97,14 +89,6 @@ class CubeClusters:
     The fewest points an area of one color needs to become an object; a simulated cube
     has about a thousand.
     """
-
-    @classmethod
-    def from_json(cls, *, data: dict[str, int]) -> Self:
-        """
-        :param data: The thresholds by field name.
-        :return: The thresholds written in the data.
-        """
-        return cls(**data)
 
 
 @dataclass(kw_only=True)
@@ -145,15 +129,12 @@ class ColorThresholds:
         """
         thresholds = dict(data)
         hue_upper_bounds = thresholds.pop("hue_upper_bounds", None)
-        if hue_upper_bounds is None:
-            return cls(**thresholds)
-        return cls(
-            **thresholds,
-            hue_upper_bounds={
+        if hue_upper_bounds is not None:
+            thresholds["hue_upper_bounds"] = {
                 Color[color_name.upper()]: bound
                 for color_name, bound in hue_upper_bounds.items()
-            },
-        )
+            }
+        return cls(**thresholds)
 
 
 @dataclass(kw_only=True)
@@ -215,8 +196,8 @@ class TracyCubesSettings:
                 unknown_sections=unknown_sections, known_sections=known_sections
             )
         return cls(
-            table_top=TableTopRegion.from_json(data=data.get("table_top", {})),
-            clusters=CubeClusters.from_json(data=data.get("clusters", {})),
+            table_top=TableTopRegion(**data.get("table_top", {})),
+            clusters=CubeClusters(**data.get("clusters", {})),
             colors=ColorThresholds.from_json(data=data.get("colors", {})),
             real_camera=OrbbecCameraConfig(**data.get("real_camera", {})),
             images=PublishedImages(**data.get("images", {})),
@@ -281,28 +262,21 @@ class AnalysisEngine(AnalysisEngineInterface):
         :return: The pipeline answering a query with the cubes it localized in one
             camera frame.
         """
+        query_result = GenerateQueryResult.Descriptor()
+        query_result.parameters.filter_by_query = True
+        # the cubes are not classified, so each matches every requested type
+        query_result.parameters.unclassified_objects_match_every_type = True
         pipeline = Pipeline("TracyCubesPipeline")
         pipeline.add_children(
             [
                 pipeline_init(),
                 QueryAnnotator(),
                 *self.perception_annotators(),
-                GenerateQueryResult(descriptor=self.query_result()),
+                GenerateQueryResult(descriptor=query_result),
                 ActionServerCheck(),
             ]
         )
         return pipeline
-
-    @staticmethod
-    def query_result() -> GenerateQueryResult.Descriptor:
-        """
-        :return: The configuration of the answer: the cubes matching the query, each
-            matching every type since the cubes are not classified.
-        """
-        descriptor = GenerateQueryResult.Descriptor()
-        descriptor.parameters.filter_by_query = True
-        descriptor.parameters.unclassified_objects_match_every_type = True
-        return descriptor
 
     def perception_annotators(self) -> list[Behaviour]:
         """
