@@ -1197,18 +1197,23 @@ def short_answer_timeout() -> timedelta:
     return timedelta(seconds=0.5)
 
 
+@pytest.mark.parametrize(
+    "waiting_for", [None, "synchronized color and depth on /color and /depth"]
+)
 def test_a_query_robokudo_does_not_answer_fails_after_the_answer_timeout(
     pr2_apartment_context,
     whole_scene_region,
     rclpy_node,
     unanswered_query_server,
     short_answer_timeout,
+    waiting_for,
 ):
     """
-    A pipeline that took up a query and hangs must not hold up the plan forever.
+    A pipeline that took up a query and hangs must not hold up the plan forever; the
+    failure names what the pipeline last reported waiting for.
     """
     world, view, extensions = pr2_apartment_context
-    unanswered_query_server(waiting_for=None)
+    unanswered_query_server(waiting_for=waiting_for)
     query = PerceptionQuery(
         semantic_annotation=Milk, region=whole_scene_region, robot=view, world=world
     )
@@ -1219,30 +1224,7 @@ def test_a_query_robokudo_does_not_answer_fails_after_the_answer_timeout(
         ).look_for(query=query)
 
     assert raised.value.answer_timeout == short_answer_timeout
-    assert raised.value.waiting_for == ""
-
-
-def test_a_query_robokudo_does_not_answer_names_what_robokudo_waits_for(
-    pr2_apartment_context,
-    whole_scene_region,
-    rclpy_node,
-    unanswered_query_server,
-    short_answer_timeout,
-):
-    world, view, extensions = pr2_apartment_context
-    server = unanswered_query_server(
-        waiting_for="synchronized color and depth on /color and /depth"
-    )
-    query = PerceptionQuery(
-        semantic_annotation=Milk, region=whole_scene_region, robot=view, world=world
-    )
-
-    with pytest.raises(PerceptionSourceDidNotAnswer) as raised:
-        RoboKudoPerception(
-            ros_node=rclpy_node, answer_timeout=short_answer_timeout
-        ).look_for(query=query)
-
-    assert raised.value.waiting_for == server.waiting_for
+    assert raised.value.waiting_for == (waiting_for or "")
 
 
 def test_a_query_robokudo_does_not_answer_is_canceled(
@@ -1269,58 +1251,25 @@ def test_a_query_robokudo_does_not_answer_is_canceled(
     assert server.cancel_requested.wait(timeout=2.0)
 
 
-def test_a_query_robokudo_did_not_answer_survives_a_json_round_trip(
-    short_answer_timeout,
-):
-    """
-    On the real robot the query is asked in the controller's process, which hands the
-    failure back to the plan as JSON.
-    """
-    failure = PerceptionSourceDidNotAnswer(
-        action_name=ROBOKUDO_QUERY_ACTION_NAME,
-        answer_timeout=short_answer_timeout,
-        waiting_for="camera data",
-    )
-
-    restored = from_json(json.loads(json.dumps(to_json(failure))))
-
-    assert type(restored) is PerceptionSourceDidNotAnswer
-    assert str(restored) == str(failure)
-
-
 # %% a pipeline that cannot answer
 
 
-class AbortingQueryServer:
+class AbortingQueryServer(RecordedQueryServer):
     """
     Action server that aborts every perception query at once, naming why, as RoboKudo
     does when a frame cannot be used, such as one whose depth image is not registered.
     """
 
     def __init__(self, node_name: str, action_name: str, reason: str) -> None:
-        from robokudo_msgs.action import Query
-
         self.reason = reason
-        self.node = rclpy.create_node(node_name)
-        self.server = ActionServer(self.node, Query, action_name, self.execute_callback)
-        self.executor = SingleThreadedExecutor()
-        self.executor.add_node(self.node)
-        self.thread = threading.Thread(
-            target=self.executor.spin, daemon=True, name=node_name
-        )
-        self.thread.start()
+        super().__init__(node_name, action_name, reports=[])
 
+    @called_positionally
     def execute_callback(self, goal_handle):
         from robokudo_msgs.action import Query
 
         goal_handle.abort()
         return Query.Result(text_result=self.reason)
-
-    def stop(self) -> None:
-        self.server.destroy()
-        self.executor.shutdown()
-        self.thread.join(timeout=2.0)
-        self.node.destroy_node()
 
 
 @pytest.fixture
@@ -1367,14 +1316,28 @@ def test_a_query_robokudo_aborts_fails_at_once_with_robokudos_reason(
     assert aborting_query_server.reason in str(raised.value)
 
 
-def test_a_query_robokudo_aborted_survives_a_json_round_trip() -> None:
-    failure = PerceptionSourceFailed(
-        action_name=ROBOKUDO_QUERY_ACTION_NAME, reason="no point cloud"
-    )
-
+@pytest.mark.parametrize(
+    "failure",
+    [
+        PerceptionSourceDidNotAnswer(
+            action_name=ROBOKUDO_QUERY_ACTION_NAME,
+            answer_timeout=timedelta(seconds=0.5),
+            waiting_for="camera data",
+        ),
+        PerceptionSourceFailed(
+            action_name=ROBOKUDO_QUERY_ACTION_NAME, reason="no point cloud"
+        ),
+    ],
+    ids=["did_not_answer", "aborted"],
+)
+def test_a_query_robokudo_failed_survives_a_json_round_trip(failure) -> None:
+    """
+    On the real robot the query is asked in the controller's process, which hands the
+    failure back to the plan as JSON.
+    """
     restored = from_json(json.loads(json.dumps(to_json(failure))))
 
-    assert type(restored) is PerceptionSourceFailed
+    assert type(restored) is type(failure)
     assert str(restored) == str(failure)
 
 

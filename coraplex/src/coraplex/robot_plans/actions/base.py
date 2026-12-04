@@ -33,7 +33,6 @@ from krrood.symbolic_math.symbolic_math import Scalar, trinary_if_cases
 from semantic_digital_twin.collision_checking.collision_matrix import CollisionRule
 from semantic_digital_twin.robots.robot_part_mixins import HasMobileBase
 from semantic_digital_twin.robots.robot_parts import AbstractRobot
-from semantic_digital_twin.robots.walking import WalkingController
 from semantic_digital_twin.world_description.world_entity import (
     KinematicStructureEntity,
 )
@@ -172,47 +171,37 @@ class Action(CompositeNode, ABC):
             return []
         controller_type = robot.mobile_base.walking_controller_type
         if (
-            controller_type is None
-            or self.context.get_extension(extension_type=WalkingBasesStand) is None
+            controller_type is not None
+            and self.context.get_extension(extension_type=WalkingBasesStand) is not None
         ):
+            balance = controller_type.balance
             return [
                 HoldPose(
-                    name="hold base",
+                    name="base stands",
                     kinematic_chain=KinematicChain(
                         root=self.world.root, tip=robot.root
                     ),
-                )
+                    cruise_linear_velocity=self.creeping_velocity,
+                    cruise_angular_velocity=self.creeping_velocity,
+                    position_threshold=math.inf,
+                    orientation_threshold=math.inf,
+                ),
+                CenterOfMassOverTheFeet(
+                    name="balance on the feet",
+                    robot_root=robot.root,
+                    feet=[
+                        self.world.get_body_in_branch_by_name(robot.root, name)
+                        for name in balance.foot_names
+                    ],
+                    balance=balance,
+                ),
             ]
         return [
             HoldPose(
-                name="base stands",
+                name="hold base",
                 kinematic_chain=KinematicChain(root=self.world.root, tip=robot.root),
-                cruise_linear_velocity=self.creeping_velocity,
-                cruise_angular_velocity=self.creeping_velocity,
-                position_threshold=math.inf,
-                orientation_threshold=math.inf,
-            ),
-            self._balance_on_the_feet(controller_type=controller_type),
+            )
         ]
-
-    def _balance_on_the_feet(
-        self, *, controller_type: type[WalkingController]
-    ) -> CenterOfMassOverTheFeet:
-        """
-        :return: The task keeping the robot's center of mass over its feet, as its
-            walking controller asks.
-        """
-        robot = self.robot
-        balance = controller_type.balance
-        return CenterOfMassOverTheFeet(
-            name="balance on the feet",
-            robot_root=robot.root,
-            feet=[
-                self.world.get_body_in_branch_by_name(robot.root, name)
-                for name in balance.foot_names
-            ],
-            balance=balance,
-        )
 
     def expand(self) -> None:
         """

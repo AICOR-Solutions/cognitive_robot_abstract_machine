@@ -224,15 +224,11 @@ class SafetyEnvelopeCheck(SafetyEnvelope):
         Ends in a :class:`FailOnSafetyViolation` instead of the node of
         :meth:`SafetyEnvelope.create_nodes`.
         """
-        if not self.constraints:
+        nodes = super().create_nodes()
+        if not nodes:
             return []
-        limits = [
-            limit
-            for constraint in self.constraints
-            for limit in constraint.create_motion_limits()
-        ]
-        monitors = [constraint.create_monitor() for constraint in self.constraints]
-        return [*limits, *monitors, FailOnSafetyViolation(monitors=monitors)]
+        *limits_and_monitors, cancel = nodes
+        return [*limits_and_monitors, FailOnSafetyViolation(monitors=cancel.monitors)]
 
 
 # %% validation

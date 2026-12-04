@@ -586,11 +586,20 @@ def test_a_cube_seen_a_few_millimetres_inside_the_table_moves_clear_once_held(
     assert check.verdict is ValidationVerdict.VALID, check.failure
 
 
-def test_a_cube_seen_a_few_millimetres_inside_the_table_is_raised_onto_it(
-    cube_on_the_table: CubeOnTheTable,
+@pytest.mark.parametrize(
+    "depth",
+    [0.004, 0.04, 0.06],
+    ids=["a_few_millimetres", "deep", "completely"],
+)
+def test_a_cube_seen_inside_the_table_is_raised_onto_it(
+    cube_on_the_table: CubeOnTheTable, depth: float
 ):
+    """
+    A cube cannot be inside the table, however deep the camera reports it there, even
+    with all of it inside.
+    """
     scene = cube_on_the_table
-    validation = sunk_cube_validation(scene, depth=0.004)
+    validation = sunk_cube_validation(scene, depth=depth)
 
     check = validation.check_detection(
         query=cube_query(validation, scene, scene.table_region())
@@ -619,52 +628,6 @@ def test_a_cube_seen_above_the_table_stays_where_it_was_seen(
     [cube] = check.found
     assert lowest_height(cube, validation.copied_world) == pytest.approx(
         scene.tracy.table.top_z + 0.003, abs=1e-6
-    )
-
-
-def test_a_cube_seen_deep_inside_the_table_is_raised_onto_it(
-    cube_on_the_table: CubeOnTheTable,
-):
-    """
-    A cube cannot be inside the table, however deep the camera reports it there.
-    """
-    scene = cube_on_the_table
-    validation = sunk_cube_validation(scene, depth=0.04)
-
-    check = validation.check_detection(
-        query=cube_query(validation, scene, scene.table_region())
-    )
-
-    assert check.verdict is ValidationVerdict.VALID
-    [cube] = check.found
-    clearance = Detection(
-        semantic_annotation=IsGraspable, pose=Pose()
-    ).clearance_above_surface
-    assert lowest_height(cube, validation.copied_world) == pytest.approx(
-        scene.tracy.table.top_z + clearance, abs=1e-6
-    )
-
-
-def test_a_cube_seen_completely_inside_the_table_is_raised_onto_it(
-    cube_on_the_table: CubeOnTheTable,
-):
-    """
-    A cube cannot be in the table, even where the camera reports all of it inside.
-    """
-    scene = cube_on_the_table
-    validation = sunk_cube_validation(scene, depth=0.06)
-
-    check = validation.check_detection(
-        query=cube_query(validation, scene, scene.table_region())
-    )
-
-    assert check.verdict is ValidationVerdict.VALID
-    [cube] = check.found
-    clearance = Detection(
-        semantic_annotation=IsGraspable, pose=Pose()
-    ).clearance_above_surface
-    assert lowest_height(cube, validation.copied_world) == pytest.approx(
-        scene.tracy.table.top_z + clearance, abs=1e-6
     )
 
 

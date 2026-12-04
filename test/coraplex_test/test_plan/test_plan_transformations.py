@@ -1956,28 +1956,27 @@ def torso_state_of(plan: RaisesTheTorsoWhereForceIsMeasured) -> TorsoState:
     return torso_move.torso_state
 
 
-def test_an_action_watches_the_measured_force_on_the_real_robot(pr2_apartment_context):
+@pytest.mark.parametrize(
+    "executor_for, measures_force, torso_state",
+    [
+        (robot_executor, True, TorsoState.HIGH),
+        (simulated_executor, False, TorsoState.LOW),
+    ],
+    ids=["real_robot", "simulation"],
+)
+def test_an_action_watches_the_measured_force_only_on_the_real_robot(
+    pr2_apartment_context, executor_for, measures_force, torso_state
+):
     """
-    The real robot measures force, so its executor tells every action that watches it.
+    Only the real robot measures force, so only its executor tells every action that
+    watches it.
     """
     world, view, extensions = pr2_apartment_context
     plan = rewritten(
-        RaisesTheTorsoWhereForceIsMeasured(),
-        extensions,
-        executor_for=robot_executor,
+        RaisesTheTorsoWhereForceIsMeasured(), extensions, executor_for=executor_for
     )
-    assert plan.robot_measures_force
-    assert torso_state_of(plan) is TorsoState.HIGH
-
-
-def test_an_action_watches_no_force_in_a_simulation(pr2_apartment_context):
-    """
-    A simulation measures no force, so an action watching it is not told otherwise.
-    """
-    world, view, extensions = pr2_apartment_context
-    plan = rewritten(RaisesTheTorsoWhereForceIsMeasured(), extensions)
-    assert not plan.robot_measures_force
-    assert torso_state_of(plan) is TorsoState.LOW
+    assert plan.robot_measures_force is measures_force
+    assert torso_state_of(plan) is torso_state
 
 
 def test_watching_the_measured_force_is_offered_as_a_plan_transformation(

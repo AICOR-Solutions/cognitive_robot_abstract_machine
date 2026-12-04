@@ -85,7 +85,12 @@ def test_a_driven_robot_is_left_to_its_drive(cylinder_bot_world):
     assert not WalkTheBaseOnItsLegs().is_applicable(plan_node=navigation_of(robot))
 
 
-def test_a_physics_run_walks_walking_robots():
+@pytest.mark.parametrize(
+    "adaptation_type", [WalkTheBaseOnItsLegs, HoldTheBaseOnceItStands]
+)
+def test_a_physics_run_walks_walking_robots_and_holds_them_once_they_walked(
+    adaptation_type,
+):
     [adaptations] = [
         field
         for field in fields(PhysicallySimulatedPlanExecutor)
@@ -93,7 +98,7 @@ def test_a_physics_run_walks_walking_robots():
     ]
 
     assert any(
-        isinstance(adaptation, WalkTheBaseOnItsLegs)
+        isinstance(adaptation, adaptation_type)
         for adaptation in adaptations.default_factory()
     )
 
@@ -204,19 +209,6 @@ def test_a_driven_base_is_not_held(cylinder_bot_world, walk_then_fix_simulation)
         plan_node=navigation_of(
             robot, WalkingBasesHeld(simulation=walk_then_fix_simulation)
         )
-    )
-
-
-def test_a_physics_run_holds_walking_robots_once_they_walked():
-    [adaptations] = [
-        field
-        for field in fields(PhysicallySimulatedPlanExecutor)
-        if field.name == "plan_adaptations"
-    ]
-
-    assert any(
-        isinstance(adaptation, HoldTheBaseOnceItStands)
-        for adaptation in adaptations.default_factory()
     )
 
 

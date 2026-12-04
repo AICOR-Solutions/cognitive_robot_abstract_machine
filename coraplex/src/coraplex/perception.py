@@ -168,10 +168,6 @@ class PerceptionQuery(SubclassJSONSerializer):
         )
 
     def to_json(self, **kwargs) -> dict[str, Any]:
-        """
-        Writes every field of the query, its robot by its identifier, see
-        :meth:`~krrood.adapters.json_serializer.SubclassJSONSerializer.to_json`.
-        """
         result = super().to_json(**kwargs)
         result["semantic_annotation"] = to_json(self.semantic_annotation, **kwargs)
         result["region"] = to_json(self.region, **kwargs)
@@ -183,10 +179,6 @@ class PerceptionQuery(SubclassJSONSerializer):
 
     @classmethod
     def _from_json(cls, *, data: dict[str, Any], **kwargs) -> Self:
-        """
-        Reads what :meth:`to_json` wrote, the robot from the world entity tracker of
-        ``kwargs`` and the world from its ``world``.
-        """
         tracker = WorldEntityWithIDKwargsTracker.from_kwargs(from_json_kwargs=kwargs)
         return cls(
             semantic_annotation=from_json(data["semantic_annotation"], **kwargs),
