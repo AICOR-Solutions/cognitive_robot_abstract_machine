@@ -109,8 +109,7 @@ class QPController:
     def debugger(self) -> QuadraticProgramDebugger:
         """
         The debugger naming the rows and columns of this controller's quadratic
-        program, built on first use: building it takes about a fifth of a compile, and
-        only someone debugging the controller reads it.
+        program, built on first use.
         """
         return QuadraticProgramDebugger(qp_data_symbolic=self.qp_data_factory.qp_data)
 

@@ -14,11 +14,12 @@ from cramph.executor import StatechartExecutor
 from cramph.statechart import Statechart
 from giskardpy.motion_control import MotionControl
 from giskardpy.motion_statechart.exceptions import SafetyConstraintViolated
-from giskardpy.motion_statechart.graph_node import EndMotion
+from giskardpy.motion_statechart.graph_node import EndMotion, MotionStatechartNode
 from giskardpy.motion_statechart.monitors.safety_monitors import (
     CancelOnSafetyViolation,
     JointVelocityExceeded,
     MaximumJointVelocity,
+    SafetyConstraint,
     SafetyEnvelope,
     SafetyMonitor,
     MaximumToolVelocity,
@@ -85,6 +86,36 @@ def _box_around_tool(world: World, half_size: float) -> WorkspaceBox:
     )
 
 
+def _shifted_box(box: WorkspaceBox, offset: np.ndarray) -> WorkspaceBox:
+    """
+    :return: `box` moved by `offset`, in the frame of its corners.
+    """
+    frame = box.minimum.reference_frame
+    return WorkspaceBox(
+        constraint=box.constraint,
+        tool=box.tool,
+        minimum=Point3(*(box.minimum.to_np()[:3] + offset), reference_frame=frame),
+        maximum=Point3(*(box.maximum.to_np()[:3] + offset), reference_frame=frame),
+    )
+
+
+def _held_motion(
+    world: World, motion: MotionStatechartNode, constraints: list[SafetyConstraint]
+) -> tuple[StatechartExecutor, Statechart]:
+    """
+    :return: A compiled statechart ending once `motion` is done, held to `constraints`.
+    """
+    executor = StatechartExecutor(
+        context=StatechartContext(world=world), extensions=[MotionControl()]
+    )
+    statechart = Statechart(context=executor.context)
+    statechart.add_node(node=motion)
+    statechart.add_node(node=EndMotion.when_true(node=motion))
+    statechart.add_nodes(nodes=SafetyEnvelope(constraints=constraints).create_nodes())
+    executor.compile(statechart=statechart)
+    return executor, statechart
+
+
 def _observe(world: World, monitor: SafetyMonitor) -> ObservationStateValue:
     """
     :return: What `monitor` observes of the world as it is, after one tick.
@@ -108,13 +139,7 @@ def test_a_tool_inside_its_box_is_not_a_violation(pr2_world_state_reset):
 
 def test_a_tool_outside_its_box_is_a_violation(pr2_world_state_reset):
     world = pr2_world_state_reset
-    inside = _box_around_tool(world, 0.1)
-    shifted = WorkspaceBox(
-        constraint=inside.constraint,
-        tool=inside.tool,
-        minimum=Point3(*(inside.minimum.to_np()[:3] + 0.5), reference_frame=world.root),
-        maximum=Point3(*(inside.maximum.to_np()[:3] + 0.5), reference_frame=world.root),
-    )
+    shifted = _shifted_box(_box_around_tool(world, 0.1), np.full(3, 0.5))
     observed = _observe(world, shifted.create_monitor())
     assert observed == ObservationStateValue.TRUE
 
@@ -214,17 +239,7 @@ def test_a_tool_outside_its_box_is_described_by_the_side_it_left(
 ):
     world = pr2_world_state_reset
     inside = _box_around_tool(world, 0.1)
-    lift = np.array([0.0, 0.0, 0.5])
-    raised = WorkspaceBox(
-        constraint=inside.constraint,
-        tool=inside.tool,
-        minimum=Point3(
-            *(inside.minimum.to_np()[:3] + lift), reference_frame=world.root
-        ),
-        maximum=Point3(
-            *(inside.maximum.to_np()[:3] + lift), reference_frame=world.root
-        ),
-    )
+    raised = _shifted_box(inside, np.array([0.0, 0.0, 0.5]))
     monitor = raised.create_monitor()
     _observe(world, monitor)
     tool_height = world.compute_forward_kinematics_np(world.root, inside.tool)[2, 3]
@@ -293,17 +308,10 @@ def test_a_motion_leaving_the_box_is_cancelled_at_its_boundary(pr2_world_state_r
     box = _box_around_tool(world, 0.05)
     start = world.compute_forward_kinematics_np(world.root, box.tool)[:3, 3]
     goal = Point3(*(start + [0.3, 0.0, 0.0]), reference_frame=world.root)
-    executor = StatechartExecutor(
-        context=StatechartContext(world=world), extensions=[MotionControl()]
-    )
-    statechart = Statechart(context=executor.context)
     reach = CartesianPosition(
         kinematic_chain=KinematicChain(root=world.root, tip=box.tool), goal_point=goal
     )
-    statechart.add_node(node=reach)
-    statechart.add_node(node=EndMotion.when_true(node=reach))
-    statechart.add_nodes(nodes=SafetyEnvelope(constraints=[box]).create_nodes())
-    executor.compile(statechart=statechart)
+    executor, statechart = _held_motion(world, reach, [box])
 
     with pytest.raises(SafetyConstraintViolated) as violated:
         executor.tick_until_end()
@@ -328,17 +336,10 @@ def test_a_motion_is_held_below_its_tools_velocity_limit(pr2_world_state_reset):
         tool=tool,
         speed_limit=0.05,
     )
-    executor = StatechartExecutor(
-        context=StatechartContext(world=world), extensions=[MotionControl()]
-    )
-    statechart = Statechart(context=executor.context)
     reach = CartesianPosition(
         kinematic_chain=KinematicChain(root=world.root, tip=tool), goal_point=goal
     )
-    statechart.add_node(node=reach)
-    statechart.add_node(node=EndMotion.when_true(node=reach))
-    statechart.add_nodes(nodes=SafetyEnvelope(constraints=[limit]).create_nodes())
-    executor.compile(statechart=statechart)
+    executor, _ = _held_motion(world, reach, [limit])
 
     executor.tick_until_end()
 
@@ -366,17 +367,10 @@ def test_a_motion_at_its_joints_velocity_limits_is_not_cancelled(
         else:
             goal[joint] = position + 0.9 * (lower - position)
     limit = MaximumJointVelocity(constraint="arm velocity", connections=joints)
-    executor = StatechartExecutor(
-        context=StatechartContext(world=world), extensions=[MotionControl()]
-    )
-    statechart = Statechart(context=executor.context)
     reach = JointPositionList(
         goal_state=JointState.from_mapping(goal), cruise_velocity=100.0
     )
-    statechart.add_node(node=reach)
-    statechart.add_node(node=EndMotion.when_true(node=reach))
-    statechart.add_nodes(nodes=SafetyEnvelope(constraints=[limit]).create_nodes())
-    executor.compile(statechart=statechart)
+    executor, _ = _held_motion(world, reach, [limit])
 
     executor.tick_until_end()
 

@@ -30,6 +30,7 @@ from giskardpy.motion_statechart.tasks.collision_avoidance import (
 from giskardpy.motion_statechart.tasks.self_collision_templates import (
     ForwardKinematicsSignature,
 )
+from giskardpy.qp.constraint import GiskardConstraint
 from giskardpy.qp.constraint_collection import ConstraintCollection
 from giskardpy.qp.enforcement_strategy import IntegralStrategy
 from giskardpy.qp.expression_templates import ExpressionTemplate
@@ -186,33 +187,42 @@ class SelfCollisionSetUp:
             @ group_b_V_point_on_b_to_point_on_a
         )
 
-    def directly_built_controller(self) -> QPController:
+    def directly_built_constraints(
+        self, *, constraints: list[GiskardConstraint]
+    ) -> list[GiskardConstraint]:
         """
-        :return: The controller of this set-up as it was built before self collision
-            avoidance kept templates: every self collision constraint built directly,
-            and no Jacobian kept.
+        :return: `constraints` with each self collision constraint of this set-up built
+            directly, as self collision avoidance built it before it kept templates.
         """
-        constraints = self.motion_control.qp_controller.constraint_collection
-        directly_built_expressions = {
+        directly_built = {
             id(constraint): self.directly_built_expression(contact=contact)
             for constraint, contact in zip(
                 self.task.constraint_collection.inequality_constraints,
                 self.task.avoided_contacts,
             )
         }
-        collection = ConstraintCollection()
-        for constraint in constraints._constraints:
-            if id(constraint) not in directly_built_expressions:
-                collection.add_constraint(constraint=constraint)
-                continue
-            collection.add_constraint(
-                constraint=replace(
-                    constraint,
-                    expression=directly_built_expressions[id(constraint)],
-                    expression_template_instance=None,
-                )
+        return [
+            replace(
+                constraint,
+                expression=directly_built[id(constraint)],
+                expression_template_instance=None,
             )
+            if id(constraint) in directly_built
+            else constraint
+            for constraint in constraints
+        ]
+
+    def directly_built_controller(self) -> QPController:
+        """
+        :return: The controller of this set-up with its self collision constraints
+            built directly, see :meth:`directly_built_constraints`.
+        """
         controller = self.motion_control.qp_controller
+        collection = ConstraintCollection()
+        for constraint in self.directly_built_constraints(
+            constraints=controller.constraint_collection._constraints
+        ):
+            collection.add_constraint(constraint=constraint)
         return QPController(
             config=controller.config,
             degrees_of_freedom=sorted(
@@ -464,23 +474,7 @@ def test_constraint_matrix_is_the_one_of_the_directly_built_expressions(
     constraints = controller.constraint_collection.get_inequality_constraint_blocks()[
         IntegralStrategy
     ]
-    directly_built = {
-        id(constraint): set_up.directly_built_expression(contact=contact)
-        for constraint, contact in zip(
-            set_up.task.constraint_collection.inequality_constraints,
-            set_up.task.avoided_contacts,
-        )
-    }
-    direct_constraints = [
-        replace(
-            constraint,
-            expression=directly_built[id(constraint)],
-            expression_template_instance=None,
-        )
-        if id(constraint) in directly_built
-        else constraint
-        for constraint in constraints
-    ]
+    direct_constraints = set_up.directly_built_constraints(constraints=constraints)
 
     matrices = [
         IntegralStrategy(

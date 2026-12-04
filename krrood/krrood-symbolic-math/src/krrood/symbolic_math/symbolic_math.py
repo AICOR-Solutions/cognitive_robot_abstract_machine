@@ -877,7 +877,11 @@ class SymbolicMathType(ABC):
     ) -> Matrix:
         """
         Compute the Jacobian matrix of a vector of expressions with respect to a vector
-        of variables: all first-order partial derivatives of the expressions.
+        of variables.
+
+        This function calculates the Jacobian matrix, which is a matrix of all first-
+        order partial derivatives of a vector of functions with respect to a vector of
+        variables.
 
         :param variables: The variables with respect to which the partial derivatives
             are taken.

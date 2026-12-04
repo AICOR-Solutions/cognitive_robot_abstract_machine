@@ -266,6 +266,8 @@ def test_a_compiled_controller_builds_its_debugger_only_once_asked(
     assert "debugger" not in vars(controller)
     assert not controller.debugger.equality_constraints.empty
     assert "debugger" in vars(controller)
+
+
 # %% goals no degree of freedom can reach
 
 

@@ -102,7 +102,9 @@ class ToolOutsideWorkspace(SafetyMonitor):
         )
 
     def describe_violation(self) -> str:
-        box_P_tool = self.tool_position()
+        box_P_tool = self.context.world.compute_forward_kinematics_np(
+            self.minimum.reference_frame, self.tool
+        )[:3, 3]
         minimum = self.minimum.to_np()[:3]
         maximum = self.maximum.to_np()[:3]
         below, above = minimum - box_P_tool, box_P_tool - maximum
@@ -117,14 +119,6 @@ class ToolOutsideWorkspace(SafetyMonitor):
             f"{name} bound: {name}={box_P_tool[axis]:.3f} m against {bound:.3f} m in "
             f"{self.minimum.reference_frame.name}"
         )
-
-    def tool_position(self) -> np.ndarray:
-        """
-        :return: Where the origin of :attr:`tool` lies now, in the frame of the box.
-        """
-        return self.context.world.compute_forward_kinematics_np(
-            self.minimum.reference_frame, self.tool
-        )[:3, 3]
 
 
 @dataclass(eq=False, repr=False, kw_only=True)
