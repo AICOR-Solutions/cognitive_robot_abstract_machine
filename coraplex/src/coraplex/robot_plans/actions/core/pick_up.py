@@ -192,12 +192,13 @@ class PickUpAction(
             touched_object=self.grasp_candidate.graspable,
         )
 
-    def create_steps(self) -> list[StatechartNode]:
-        lift_to_pose = self.grasp_pose_sequence(
-            reference_T_grasp=self.grasp_candidate.grasp_pose,
-            end_effector=self.arm.end_effector,
-            grasp_candidate=self.grasp_candidate,
-        ).retreat
+    def _grasp_steps(self) -> list[StatechartNode]:
+        """
+        A pick-up is a grasp the world is then told about: the object hangs off the tool
+        frame afterwards, which is what makes it move with the arm.
+
+        :return: The steps taking :attr:`grasp_candidate`, without lifting the object.
+        """
         return [
             GraspingAction(
                 grasp_candidate=self.grasp_candidate,
@@ -213,13 +214,22 @@ class PickUpAction(
                 position_threshold=self.position_threshold,
                 orientation_threshold=self.orientation_threshold,
             ),
-            # The object hangs off the tool frame from here on, so it moves with the arm.
+            *self.reattach(
+                branch_root=self.grasp_candidate.graspable.root,
+                new_parent=self.arm.end_effector.tool_frame,
+            ),
+        ]
+
+    def create_steps(self) -> list[StatechartNode]:
+        lift_to_pose = self.grasp_pose_sequence(
+            reference_T_grasp=self.grasp_candidate.grasp_pose,
+            end_effector=self.arm.end_effector,
+            grasp_candidate=self.grasp_candidate,
+        ).retreat
+        return [
+            *self._grasp_steps(),
             *self.create_steps_letting_the_object_touch_anything(
                 steps=[
-                    *self.reattach(
-                        branch_root=self.grasp_candidate.graspable.root,
-                        new_parent=self.arm.end_effector.tool_frame,
-                    ),
                     self.tool_center_point_goal(
                         target=lift_to_pose,
                         arm=self.arm,
