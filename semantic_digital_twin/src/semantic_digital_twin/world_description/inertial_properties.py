@@ -4,6 +4,7 @@ are built from.
 """
 
 from __future__ import annotations
+from copy import deepcopy
 from dataclasses import dataclass, field
 from typing_extensions import Self, TypeVar, Any
 
@@ -287,9 +288,23 @@ class Inertial:
     local coordinate frame.
     """
 
+    def copy_without_reference_frame(self) -> Inertial:
+        """
+        :return: A copy of these inertial properties whose center of mass states no frame.
+        """
+        return Inertial(
+            mass=self.mass,
+            center_of_mass=Point3Dimensional(*self.center_of_mass.to_np()[:3]),
+            inertia=deepcopy(self.inertia),
+        )
+
     @classmethod
     def from_mesh(
-        cls, *, mesh: trimesh.Trimesh, density: float, reference_frame: CartesianFrame3Dimensional
+        cls,
+        *,
+        mesh: trimesh.Trimesh,
+        density: float,
+        reference_frame: CartesianFrame3Dimensional,
     ) -> Self:
         """
         :param mesh: The shape of a body of uniform density, in the body's frame.
@@ -299,7 +314,9 @@ class Inertial:
         """
         return cls(
             mass=float(mesh.volume) * density,
-            center_of_mass=Point3Dimensional(*mesh.center_mass, reference_frame=reference_frame),
+            center_of_mass=Point3Dimensional(
+                *mesh.center_mass, reference_frame=reference_frame
+            ),
             inertia=InertiaTensor(data=mesh.moment_inertia * density),
         )
 
