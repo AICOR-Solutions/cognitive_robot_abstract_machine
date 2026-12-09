@@ -1139,6 +1139,87 @@ def test_a_diagonal_grasp_meets_the_box_across_its_shadow(milk):
     assert diagonal.width_along_closing_axis == pytest.approx(expected)
 
 
+HANDLE_SCALE = Scale(x=0.02, y=0.02, z=0.1)
+"""
+Extents of the handle beside the box of :func:`milk_with_a_handle`, narrower than the box
+along every axis the fingers could close along.
+"""
+
+HANDLE_OFFSET = 0.2
+"""
+How far along its x-axis the handle of :func:`milk_with_a_handle` stands from the
+box's centre, clear of the box.
+"""
+
+
+@pytest.fixture
+def milk_with_a_handle() -> Milk:
+    """
+    A box with a narrow handle beside it, each a collision shape of its own.
+    """
+    body = Body(
+        name=PrefixedName(name="milk_with_a_handle", prefix="grasp_candidates"),
+        collision=ShapeCollection(
+            shapes=[
+                Box(
+                    origin=HomogeneousTransformationMatrix3Dimensional(),
+                    scale=BOX_SCALE,
+                ),
+                Box(
+                    origin=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+                        x=HANDLE_OFFSET
+                    ),
+                    scale=HANDLE_SCALE,
+                ),
+            ]
+        ),
+    )
+    annotation = Milk(root=body)
+    world = World()
+    with world.modify_world():
+        world.add_kinematic_structure_entity(kinematic_structure_entity=body)
+        world.add_semantic_annotation(semantic_annotation=annotation)
+    return annotation
+
+
+def grasp_from_above(*, graspable: Milk, x: float, height: float) -> GraspCandidate:
+    """
+    :param graspable: The object grasped.
+    :param x: Where along the object's x-axis the grasp lies.
+    :param height: How far above the object's origin the grasp lies.
+    :return: A grasp coming down onto the object, its fingers closing along the
+        object's y-axis.
+    """
+    return GraspCandidate(
+        graspable=graspable,
+        grasp_pose=Pose3Dimensional.from_xyz_rpy(
+            x=x, z=height, pitch=np.pi / 2, reference_frame=graspable.root
+        ),
+    )
+
+
+def test_the_width_is_that_of_the_part_the_fingers_close_around(milk_with_a_handle):
+    """
+    Fingers closing around the handle meet the handle's width, not the box beside it,
+    even where the grasp stands off above the handle along its approach.
+    """
+    grasp = grasp_from_above(
+        graspable=milk_with_a_handle, x=HANDLE_OFFSET, height=HANDLE_SCALE.z
+    )
+
+    assert grasp.width_along_closing_axis == pytest.approx(HANDLE_SCALE.y)
+
+
+def test_a_grasp_beside_every_part_meets_the_whole_object(milk_with_a_handle):
+    """
+    A grasp whose approach passes beside every part of the object has no part to close
+    around, so it meets the object across its whole extent.
+    """
+    grasp = grasp_from_above(graspable=milk_with_a_handle, x=-BOX_SCALE.x, height=0.0)
+
+    assert grasp.width_along_closing_axis == pytest.approx(BOX_SCALE.y)
+
+
 def test_an_object_without_collision_has_no_width_to_measure():
     """
     An object without collision geometry has no width along the closing axis to measure.

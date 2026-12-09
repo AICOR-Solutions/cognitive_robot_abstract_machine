@@ -18,6 +18,7 @@ from krrood_spatial_math.spatial_types import Pose3Dimensional
 
 if TYPE_CHECKING:
     from semantic_digital_twin.semantic_annotations.mixins import IsGraspable
+    from semantic_digital_twin.world_description.geometry import CoordinateBounds
 
 # %% grasp candidates
 
@@ -78,8 +79,9 @@ class GraspCandidate:
         """
         How wide the object stands along the axis the fingers close along, in metres.
 
-        Read as the width of the object's bounding box seen along that axis, which is
-        the object's own width wherever the grasp lies square to the box.
+        Read as the width, seen along that axis, of the bounding box of the collision
+        shapes the grasp's approach line passes through, the part the fingers close
+        around, or of all the object's shapes where the line passes through none.
 
         :raises ObjectHasNoWidthWithoutCollision: If the object carries no collision
             geometry.
@@ -87,21 +89,45 @@ class GraspCandidate:
         body = self.graspable.root
         if not body.has_collision():
             raise ObjectHasNoWidthWithoutCollision(object_name=body.name)
-        bounding_box = body.collision.bounding_box_collection_in_frame(
-            reference_frame=body
-        ).bounding_box()
-        extents = np.array(
-            [
-                interval.upper - interval.lower
-                for interval in (
-                    bounding_box.x_interval,
-                    bounding_box.y_interval,
-                    bounding_box.z_interval,
-                )
-            ]
+        shape_bounds = [
+            box.to_array_bounds()
+            for box in body.collision.bounding_box_collection_in_frame(
+                reference_frame=body
+            )
+        ]
+        closed_around = (
+            self.shape_bounds_on_the_approach_line(shape_bounds=shape_bounds)
+            or shape_bounds
         )
+        lower = np.min([bounds.lower for bounds in closed_around], axis=0)
+        upper = np.max([bounds.upper for bounds in closed_around], axis=0)
         closing_direction = self.grasp_pose.to_np()[:3, 1]
-        return float(np.abs(closing_direction) @ extents)
+        return float(np.abs(closing_direction) @ (upper - lower))
+
+    def shape_bounds_on_the_approach_line(
+        self, *, shape_bounds: list[CoordinateBounds]
+    ) -> list[CoordinateBounds]:
+        """
+        :param shape_bounds: The bounds of each collision shape of the object, in the
+            frame of its root.
+        :return: Those the line through the grasp along its approach passes through.
+        """
+        grasp = self.grasp_pose.to_np()
+        point, approach = grasp[:3, 3], grasp[:3, 0]
+        lower = np.min([bounds.lower for bounds in shape_bounds], axis=0)
+        upper = np.max([bounds.upper for bounds in shape_bounds], axis=0)
+        # from wherever the grasp lies, this far along the line passes every shape
+        reach = np.linalg.norm(upper - lower) + np.linalg.norm(
+            point - (upper + lower) / 2
+        )
+        return [
+            bounds
+            for bounds in shape_bounds
+            if bounds.clip_segment(
+                start=point - approach * reach, direction=approach * 2 * reach
+            )
+            is not None
+        ]
 
     @property
     def world_T_grasp(self) -> Pose3Dimensional:
