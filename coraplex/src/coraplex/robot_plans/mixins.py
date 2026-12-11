@@ -34,7 +34,7 @@ from giskardpy.motion_statechart.tasks.cartesian_tasks import (
 from giskardpy.motion_statechart.tasks.collision_avoidance import (
     UpdateTemporaryCollisionRules,
 )
-from semantic_digital_twin.datastructures.definitions import TorsoState
+from semantic_digital_twin.datastructures.definitions import GripperState, TorsoState
 from semantic_digital_twin.datastructures.robots.gripper_configuration import (
     GripperConfiguration,
 )
@@ -50,6 +50,7 @@ from semantic_digital_twin.robots.robot_parts import (
     Arm,
     Camera,
     EndEffector,
+    MountingTable,
 )
 from semantic_digital_twin.robots.robot_part_mixins import HasFingers
 from semantic_digital_twin.semantic_annotations.mixins import IsGraspable
@@ -856,6 +857,103 @@ class MovesToolCenterPoint(
         for node in self.keep_base_still():
             goal.add_node(node=node)
         return goal
+
+
+@dataclass(eq=False, repr=False, kw_only=True)
+class ReachesDownToAMountingTable(HasGraspCandidateParameter, MovesToolCenterPoint):
+    """
+    An action taking hold of an object by its grasp, whose fingertips may touch the
+    table the robot is mounted on, where the object lies on it and the grasp brings
+    them near it.
+    """
+
+    def create_fingertip_support_allowances(
+        self,
+        *,
+        end_effector: EndEffector,
+        touched_object: IsGraspable,
+        root_pose: Pose3Dimensional,
+    ) -> list[UpdateTemporaryCollisionRules]:
+        """
+        Differs from :meth:`MovesToolCenterPoint.create_fingertip_support_allowances`
+        in letting the fingertips touch the
+        :meth:`mounting_tables_the_grasp_comes_near` where it gives no allowance,
+        whether the gripper may touch only its object or anything.
+        """
+        allowances = super().create_fingertip_support_allowances(
+            end_effector=end_effector,
+            touched_object=touched_object,
+            root_pose=root_pose,
+        )
+        if allowances:
+            return allowances
+        tables = self.mounting_tables_the_grasp_comes_near(end_effector=end_effector)
+        if not tables:
+            return []
+        return [
+            UpdateTemporaryCollisionRules(
+                temporary_rules=[
+                    AllowCollisionBetweenGroups(
+                        body_group_a=end_effector.fingertips_with_collision,
+                        body_group_b=tables,
+                    )
+                ]
+            )
+        ]
+
+    def mounting_tables_the_grasp_comes_near(
+        self, *, end_effector: EndEffector
+    ) -> list[Body]:
+        """
+        :param end_effector: The gripper the action moves.
+        :return: The tables a robot is mounted on that the object of
+            :attr:`grasp_candidate` lies on, where the grasp brings the fingertips of
+            `end_effector`, closed, nearer to them than the collision rules keep the
+            fingertips, but not below their top; none otherwise.
+        """
+        graspable = self.grasp_candidate.graspable
+        if not (
+            isinstance(end_effector, HasFingers) and graspable.root.has_collision()
+        ):
+            return []
+        world = graspable._world
+        where_it_lies = Pose3Dimensional(reference_frame=graspable.root)
+        mounting_tables = {
+            table.root
+            for table in world.get_semantic_annotations_by_type(
+                semantic_annotation_type=MountingTable
+            )
+        }
+        tables = [
+            body
+            for body in graspable.find_supporting_bodies(root_pose=where_it_lies)
+            if body in mounting_tables
+        ]
+        if not tables:
+            return []
+        world_T_tool = world.transform(
+            spatial_object=end_effector.tool_frame_goal_for_grasp(
+                grasp_pose=self.grasp_candidate.grasp_pose
+            ),
+            target_frame=world.root,
+        )
+        with world.reset_state_context():
+            end_effector.get_joint_state_by_type(
+                state_type=GripperState.CLOSE
+            ).apply_to(world=world)
+            fingertip_height = end_effector.lowest_fingertip_height(
+                world_T_tool=world_T_tool
+            )
+        underside, _ = graspable.collision_bounds(root_pose=where_it_lies)
+        clearance = fingertip_height - float(underside[2])
+        kept_clearance = max(
+            world.collision_manager.get_buffer_zone_distance(body_a=tip, body_b=table)
+            for tip in end_effector.fingertips_with_collision
+            for table in tables
+        )
+        if not 0.0 <= clearance < kept_clearance:
+            return []
+        return tables
 
 
 @dataclass(eq=False, repr=False, kw_only=True)

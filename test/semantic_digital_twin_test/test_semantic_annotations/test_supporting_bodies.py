@@ -14,6 +14,7 @@ from krrood_spatial_math.spatial_types import (
     HomogeneousTransformationMatrix3Dimensional,
     Pose3Dimensional,
 )
+from semantic_digital_twin.robots.tracy import Tracy
 from semantic_digital_twin.semantic_annotations.mixins import IsGraspable
 from semantic_digital_twin.specifications.connections import (
     Connection6DoFSpecification,
@@ -242,3 +243,65 @@ def test_a_tote_whose_walls_rise_above_its_floor_is_no_flat_support(
     )
 
     assert scene.part.find_flat_supporting_bodies(root_pose=on_the_floor) == []
+
+
+# %% the table a robot is mounted on
+
+
+def part_on_tracy(*, world: World, z: float) -> IsGraspable:
+    """
+    :return: A small part standing in front of Tracy, its underside at height `z`.
+    """
+    part = BodySpecification.box(
+        name="part",
+        scale=Scale(x=0.015, y=0.015, z=0.0065),
+        origin=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(z=0.00325),
+        connection_specification=Connection6DoFSpecification(),
+    ).spawn(
+        world=world,
+        parent_T_self=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+            x=0.75, y=-0.2, z=z
+        ),
+    )
+    with world.modify_world():
+        graspable = IsGraspable(root=part)
+        world.add_semantic_annotation(semantic_annotation=graspable)
+    return graspable
+
+
+def test_a_part_on_the_table_a_robot_is_mounted_on_rests_on_it(tracy_world_copy):
+    [tracy] = tracy_world_copy.get_semantic_annotations_by_type(
+        semantic_annotation_type=Tracy
+    )
+    part = part_on_tracy(world=tracy_world_copy, z=tracy.table.top_z)
+
+    supports = part.find_supporting_bodies(
+        root_pose=Pose3Dimensional(reference_frame=part.root)
+    )
+
+    assert supports == [tracy.table.root]
+
+
+def test_a_part_on_another_body_of_a_robot_rests_on_nothing(tracy_world_copy):
+    [tracy] = tracy_world_copy.get_semantic_annotations_by_type(
+        semantic_annotation_type=Tracy
+    )
+    top = max(
+        (
+            box
+            for body in tracy.right_arm.end_effector.bodies_with_collision
+            for box in body.collision.bounding_box_collection_in_frame(
+                reference_frame=tracy_world_copy.root
+            )
+        ),
+        key=lambda box: box.max_z,
+    )
+    on_the_gripper = Pose3Dimensional.from_xyz_rpy(
+        x=(top.min_x + top.max_x) / 2,
+        y=(top.min_y + top.max_y) / 2,
+        z=top.max_z,
+        reference_frame=tracy_world_copy.root,
+    )
+    part = part_on_tracy(world=tracy_world_copy, z=tracy.table.top_z)
+
+    assert part.find_supporting_bodies(root_pose=on_the_gripper) == []

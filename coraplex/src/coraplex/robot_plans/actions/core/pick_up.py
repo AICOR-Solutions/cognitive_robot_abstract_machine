@@ -29,6 +29,7 @@ from coraplex.robot_plans.mixins import (
     HasFinalApproachCruiseLinearVelocityParameter,
     MovesToolCenterPoint,
     OperatesGripper,
+    ReachesDownToAMountingTable,
     ReattachesBranches,
 )
 from giskardpy.motion_statechart.tasks.cartesian_tasks import CartesianPose
@@ -65,7 +66,7 @@ before the fingers are done closing on the object, see
 
 @dataclass(eq=False, repr=False, kw_only=True)
 class ReachAction(
-    MovesToolCenterPoint,
+    ReachesDownToAMountingTable,
     OperatesGripper,
     SequentialAction,
     HasGraspCandidateParameter,
@@ -245,7 +246,7 @@ class PickUpAction(
 
 @dataclass(eq=False, repr=False, kw_only=True)
 class GraspingAction(
-    MovesToolCenterPoint,
+    ReachesDownToAMountingTable,
     OperatesGripper,
     SequentialAction,
     HasGraspCandidateParameter,

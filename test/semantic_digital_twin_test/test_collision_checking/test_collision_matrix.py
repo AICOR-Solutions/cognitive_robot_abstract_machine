@@ -41,6 +41,9 @@ from semantic_digital_twin.collision_checking.collision_rules import (
     AllowCollisionForAdjacentPairs,
     AllowCollisionBetweenFingers,
 )
+from semantic_digital_twin.collision_checking.exceptions import (
+    NoCollisionRuleForBodies,
+)
 from semantic_digital_twin.collision_checking.collision_variable_managers import (
     ExternalCollisionVariableManager,
 )
@@ -149,6 +152,45 @@ class TestCollisionRules:
             collision_manager.get_violated_distance(body_a=base_link, body_b=env) == 0.1
         )
 
+    def test_get_distances_before_the_collision_matrix_is_updated(
+        self, *, pr2_world_copy
+    ):
+        with pr2_world_copy.modify_world():
+            env = Body(
+                name=PrefixedName(name="env"),
+                collision=ShapeCollection(shapes=[Sphere(radius=0.5)]),
+            )
+            pr2_world_copy.add_connection(
+                connection=FixedConnection(parent=pr2_world_copy.root, child=env)
+            )
+        torso_lift_link = pr2_world_copy.get_body_by_name(name="torso_lift_link")
+        [pr2] = pr2_world_copy.get_semantic_annotations_by_type(
+            semantic_annotation_type=PR2
+        )
+        rule = AvoidExternalCollisions(
+            buffer_zone_distance=0.1,
+            violated_distance=0.02,
+            robot=pr2,
+            body_subset={torso_lift_link},
+        )
+        collision_manager = CollisionManager(
+            _world=pr2_world_copy,
+            collision_detector=BulletCollisionDetector(_world=pr2_world_copy),
+        )
+        with pr2_world_copy.modify_world():
+            collision_manager.add_default_rule(rule=rule)
+
+        assert (
+            collision_manager.get_buffer_zone_distance(
+                body_a=torso_lift_link, body_b=env
+            )
+            == rule.buffer_zone_distance
+        )
+        assert (
+            collision_manager.get_violated_distance(body_a=torso_lift_link, body_b=env)
+            == rule.violated_distance
+        )
+
     def test_get_distances_no_rule(self, *, cylinder_bot_world):
         collision_manager = cylinder_bot_world.collision_manager
 
@@ -159,7 +201,7 @@ class TestCollisionRules:
         collision_manager.temporary_rules = []
         collision_manager.ignore_collision_rules = []
 
-        with pytest.raises(ValueError):
+        with pytest.raises(NoCollisionRuleForBodies):
             collision_manager.get_buffer_zone_distance(body_a=body, body_b=body2)
 
     def test_AvoidCollisionBetweenGroups(self, *, pr2_world_state_reset):

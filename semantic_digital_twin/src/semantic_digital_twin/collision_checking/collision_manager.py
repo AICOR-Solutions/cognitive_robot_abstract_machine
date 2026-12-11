@@ -34,6 +34,10 @@ from semantic_digital_twin.collision_checking.collision_rules import (
 from semantic_digital_twin.collision_checking.pybullet_collision_detector import (
     BulletCollisionDetector,
 )
+from semantic_digital_twin.collision_checking.exceptions import (
+    CollisionDistance,
+    NoCollisionRuleForBodies,
+)
 from semantic_digital_twin.exceptions import TemporaryCollisionRulesDependOnOrder
 from semantic_digital_twin.world_description.world_entity import Body
 from semantic_digital_twin.world_description.world_modification import (
@@ -373,29 +377,39 @@ class CollisionManager(ModelChangeCallback):
     def get_buffer_zone_distance(self, *, body_a: Body, body_b: Body) -> float:
         """
         Returns the buffer-zone distance for the body pair by scanning rules from
-        highest to lowest priority.
+        highest to lowest priority, each brought up to date with the world first.
+
+        :raises NoCollisionRuleForBodies: If no rule avoiding collisions sets it.
         """
         for rule in reversed(self.rules):
             if not isinstance(rule, AvoidCollisionRule):
                 continue
+            rule.update(world=self._world)
             value = rule.buffer_zone_distance_for(body_a=body_a, body_b=body_b)
             if value is not None:
                 return value
-        raise ValueError(f"No buffer-zone rule found for {body_a, body_b}")
+        raise NoCollisionRuleForBodies(
+            body_a=body_a, body_b=body_b, distance=CollisionDistance.BUFFER_ZONE
+        )
 
     @memoize
     def get_violated_distance(self, *, body_a: Body, body_b: Body) -> float:
         """
         Returns the violated distance for the body pair by scanning rules from highest
-        to lowest priority.
+        to lowest priority, each brought up to date with the world first.
+
+        :raises NoCollisionRuleForBodies: If no rule avoiding collisions sets it.
         """
         for rule in reversed(self.rules):
             if not isinstance(rule, AvoidCollisionRule):
                 continue
+            rule.update(world=self._world)
             value = rule.violated_distance_for(body_a=body_a, body_b=body_b)
             if value is not None:
                 return value
-        raise ValueError(f"No violated-distance rule found for {body_a, body_b}")
+        raise NoCollisionRuleForBodies(
+            body_a=body_a, body_b=body_b, distance=CollisionDistance.VIOLATED
+        )
 
     @property
     def rules(self) -> list[CollisionRule]:

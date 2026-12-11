@@ -609,17 +609,27 @@ class IsGraspable(HasRootBody, Mixin):
             be set down.
         :param contact_tolerance: How far apart, in metres, the object's underside and a
             surface may be and still touch.
-        :return: The bodies of no robot that the object, standing at `root_pose`, rests
-            on: those with a collision shape reaching up to its underside under its
-            footprint, such as a table's top or a container's floor.
+        :return: The bodies that the object, standing at `root_pose`, rests on: those
+            with a collision shape reaching up to its underside under its footprint,
+            such as a table's top or a container's floor; of a robot, only the root of
+            a part with a supporting surface, such as the table it is mounted on.
         """
         world = self._world
         lowest, highest = self.collision_bounds(root_pose=root_pose)
-        own_or_robot_bodies = {*self.bodies, *world.robot_bodies_with_collision}
+        supporting_roots = {
+            surface.root
+            for surface in world.get_semantic_annotations_by_type(
+                semantic_annotation_type=HasSupportingSurface
+            )
+        }
+        not_supporting = {
+            *self.bodies,
+            *(set(world.robot_bodies_with_collision) - supporting_roots),
+        }
         return [
             body
             for body in world.bodies_with_collision
-            if body not in own_or_robot_bodies
+            if body not in not_supporting
             and any(
                 box.min_x < highest[0]
                 and box.max_x > lowest[0]
