@@ -191,6 +191,51 @@ class TestCollisionRules:
             == rule.violated_distance
         )
 
+    def test_get_distances_of_the_collision_matrix_in_use_after_the_world_changes(
+        self, *, pr2_world_copy
+    ):
+        with pr2_world_copy.modify_world():
+            env = Body(
+                name=PrefixedName(name="env"),
+                collision=ShapeCollection(shapes=[Sphere(radius=0.5)]),
+            )
+            pr2_world_copy.add_connection(
+                connection=FixedConnection(parent=pr2_world_copy.root, child=env)
+            )
+        torso_lift_link = pr2_world_copy.get_body_by_name(name="torso_lift_link")
+        [pr2] = pr2_world_copy.get_semantic_annotations_by_type(
+            semantic_annotation_type=PR2
+        )
+        rule = AvoidExternalCollisions(
+            buffer_zone_distance=0.1,
+            violated_distance=0.02,
+            robot=pr2,
+            body_subset={torso_lift_link},
+        )
+        collision_manager = CollisionManager(
+            _world=pr2_world_copy,
+            collision_detector=BulletCollisionDetector(_world=pr2_world_copy),
+        )
+        with pr2_world_copy.modify_world():
+            collision_manager.add_default_rule(rule=rule)
+        collision_manager.update_collision_matrix()
+        with pr2_world_copy.modify_world():
+            pr2_world_copy.move_branch_with_fixed_connection(
+                branch_root=env,
+                new_parent=pr2_world_copy.get_body_by_name(name="r_gripper_palm_link"),
+            )
+
+        assert (
+            collision_manager.get_buffer_zone_distance(
+                body_a=torso_lift_link, body_b=env
+            )
+            == rule.buffer_zone_distance
+        )
+        assert (
+            collision_manager.get_violated_distance(body_a=torso_lift_link, body_b=env)
+            == rule.violated_distance
+        )
+
     def test_get_distances_no_rule(self, *, cylinder_bot_world):
         collision_manager = cylinder_bot_world.collision_manager
 

@@ -256,6 +256,14 @@ class CollisionRule(ABC):
         Modifies the collision matrix by adding or removing collision checks.
         """
 
+    @property
+    def has_been_updated(self) -> bool:
+        """
+        :return: Whether the rule was brought up to date with a version of the world
+            model at least once.
+        """
+        return self._last_world_model_version != -1
+
     def is_up_to_date(self, *, world: World) -> bool:
         """
         Checks if the collision rule is up to date with the current state of the world.

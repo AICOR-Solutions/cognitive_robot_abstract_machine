@@ -377,14 +377,16 @@ class CollisionManager(ModelChangeCallback):
     def get_buffer_zone_distance(self, *, body_a: Body, body_b: Body) -> float:
         """
         Returns the buffer-zone distance for the body pair by scanning rules from
-        highest to lowest priority, each brought up to date with the world first.
+        highest to lowest priority, as they were when the collision matrix in use was
+        built; a rule never brought up to date with the world is brought up to date.
 
         :raises NoCollisionRuleForBodies: If no rule avoiding collisions sets it.
         """
         for rule in reversed(self.rules):
             if not isinstance(rule, AvoidCollisionRule):
                 continue
-            rule.update(world=self._world)
+            if not rule.has_been_updated:
+                rule.update(world=self._world)
             value = rule.buffer_zone_distance_for(body_a=body_a, body_b=body_b)
             if value is not None:
                 return value
@@ -396,14 +398,16 @@ class CollisionManager(ModelChangeCallback):
     def get_violated_distance(self, *, body_a: Body, body_b: Body) -> float:
         """
         Returns the violated distance for the body pair by scanning rules from highest
-        to lowest priority, each brought up to date with the world first.
+        to lowest priority, as they were when the collision matrix in use was built; a
+        rule never brought up to date with the world is brought up to date.
 
         :raises NoCollisionRuleForBodies: If no rule avoiding collisions sets it.
         """
         for rule in reversed(self.rules):
             if not isinstance(rule, AvoidCollisionRule):
                 continue
-            rule.update(world=self._world)
+            if not rule.has_been_updated:
+                rule.update(world=self._world)
             value = rule.violated_distance_for(body_a=body_a, body_b=body_b)
             if value is not None:
                 return value
