@@ -19,6 +19,7 @@ from std_msgs.msg import String
 from cramph.composites import ChildChooserAccess
 from cramph.context import ContextExtension, StatechartContext
 from cramph.executor import Executor, ExecutorExtension
+from cramph.node import DeserializedNodeTracker
 from cramph.statechart import Statechart
 from semantic_digital_twin.adapters.ros import background_node
 from giskardpy.middleware.ros2.child_choices import (
@@ -290,7 +291,9 @@ class GiskardClientExecutor(Executor):
         """
         Copy the final states of a finished goal into the compiled statechart.
 
-        An aborted goal whose statechart never compiled reports no states.
+        An aborted goal whose statechart never compiled reports no states. The nodes
+        the error of an aborted goal names are read as the nodes of the compiled
+        statechart.
 
         :param result: result of a goal that succeeded or was aborted
         :raises Exception: The exception that made Giskard abort the goal, see
@@ -308,6 +311,9 @@ class GiskardClientExecutor(Executor):
                 result=result,
                 **WorldEntityWithIDKwargsTracker.from_world(
                     world=self.world
+                ).create_kwargs(),
+                **DeserializedNodeTracker.from_statechart(
+                    statechart=self.statechart
                 ).create_kwargs(),
             )
             self._hand_over_safety_violation(exception=exception)

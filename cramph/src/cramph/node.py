@@ -61,6 +61,7 @@ from krrood.adapters.exceptions import UntrackedObjectError
 from krrood.adapters.json_serializer import (
     DataclassJSONSerializer,
     JSONField,
+    ReferenceWriter,
     SubclassJSONSerializer,
     from_json,
 )
@@ -2568,6 +2569,57 @@ class DeserializedNodeTracker(DeserializedObjectTracker[str, StatechartNode]):
         if self._statechart is None:
             return None
         return self._statechart.find_node_by_id(node_id=node_id)
+
+
+@dataclass(kw_only=True)
+class ReferencedStatechartNode(SubclassJSONSerializer):
+    """
+    Stands in a JSON document for a statechart node that whoever reads the document
+    already has, such as the client of a goal for the nodes of the statechart it sent.
+
+    Reading it yields the node of the reader's statechart, see
+    :meth:`DeserializedNodeTracker.from_statechart`.
+    """
+
+    node_id: str
+    """
+    The id of the node referred to.
+    """
+
+    name: str
+    """
+    The unique name of the node referred to, which says which node was meant where it
+    cannot be found.
+    """
+
+    def to_json(self, **kwargs: Any) -> dict[str, Any]:
+        return DataclassJSONSerializer.to_json(instance=self, **kwargs)
+
+    @classmethod
+    def _from_json(cls, *, data: dict[str, Any], **kwargs: Any) -> StatechartNode:
+        """
+        :return: The node of the reader's statechart that the reference refers to.
+        :raises UntrackedObjectError: If the reader holds no node with the id.
+        """
+        reference = DataclassJSONSerializer.from_json(data=data, clazz=cls, **kwargs)
+        tracker = DeserializedNodeTracker.from_kwargs(from_json_kwargs=kwargs)
+        return tracker.get(key=reference.node_id, name=reference.name)
+
+
+@dataclass(kw_only=True, unsafe_hash=True)
+class StatechartNodeReferenceWriter(ReferenceWriter[StatechartNode]):
+    """
+    Writes statechart nodes as :class:`ReferencedStatechartNode`, for documents whose
+    reader holds the statechart the nodes belong to.
+
+    Hashable, as a ``to_json`` memoized on its keyword arguments requires; holding no
+    state, every writer equals every other.
+    """
+
+    def write_reference(self, *, obj: StatechartNode) -> dict[str, Any]:
+        return ReferencedStatechartNode(
+            node_id=obj._node_id, name=obj.unique_name
+        ).to_json()
 
 
 @dataclass(kw_only=True)

@@ -20,6 +20,10 @@ from giskardpy.middleware.ros2.giskard_client_executor import (
     GiskardClientExecutorNode,
 )
 from giskardpy.middleware.ros2.motion_goal import DebugOutput, MotionGoal
+from giskardpy.motion_statechart.exceptions import NoProgressError
+from giskardpy.motion_statechart.monitors.progress_monitors import StillProgressing
+from cramph.node import StatechartNodeReferenceWriter
+from krrood.adapters.json_serializer import to_json
 from semantic_digital_twin.adapters.ros.world_synchronizer import WorldSynchronizer
 from semantic_digital_twin.world import World
 
@@ -107,6 +111,36 @@ def test_an_extension_is_told_that_an_aborted_goal_stopped(
         executor_with_a_statechart.execute()
 
     assert extension.run_count == 1
+
+
+def test_a_stall_names_the_nodes_of_the_statechart_the_client_sent(
+    giskard_command_server: ActionServerHandler,
+) -> None:
+    """
+    The stall a goal aborted with says which nodes stopped approaching their goal, which
+    is what a plan diagnoses the failure by, so they are the client's own nodes.
+    """
+    world = World()
+    WorldSynchronizer(node=background_node.get_node(), _world=world)
+    executor = GiskardClientExecutor(node_handle=background_node.get_node(), world=world)
+    statechart = Statechart(context=executor.context)
+    statechart.add_node(node=(watched := CountTicks(ticks=1)))
+    statechart.add_node(node=(monitor := StillProgressing(monitored_node=watched)))
+    executor.compile(statechart=statechart)
+    stall = NoProgressError(progress_monitor=monitor)
+    ServerAnsweringOneGoal(
+        action_server=giskard_command_server,
+        outcome_unless_canceled=GoalOutcome.ABORTED,
+        result_json=json.dumps(
+            {"error": to_json(stall, **StatechartNodeReferenceWriter().create_kwargs())}
+        ),
+    )
+
+    with pytest.raises(NoProgressError) as error:
+        executor.execute()
+    executor.close()
+
+    assert error.value.progress_monitor is monitor
 
 
 # %% debug output

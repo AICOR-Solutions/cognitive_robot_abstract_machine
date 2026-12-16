@@ -55,6 +55,11 @@ class ServerAnsweringOneGoal:
     The feedback sent once the goal is accepted, None to send none.
     """
 
+    result_json: str = "{}"
+    """
+    The result the goal is answered with.
+    """
+
     patience: timedelta = timedelta(seconds=5)
     """
     How long the server waits for the goal to arrive, and then for its cancellation.
@@ -97,7 +102,7 @@ class ServerAnsweringOneGoal:
             if self.cancel_was_requested
             else self.outcome_unless_canceled
         )
-        self.action_server.result_message = JsonAction.Result(result="{}")
+        self.action_server.result_message = JsonAction.Result(result=self.result_json)
         self.action_server.send_result()
 
     def _wait_until(self, *, condition: Any) -> None:

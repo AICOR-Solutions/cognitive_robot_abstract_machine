@@ -17,6 +17,7 @@ from json_msgs.action import JsonAction
 
 from cramph.executor import StatechartExecutor
 from cramph.executor import RealTimePacer
+from cramph.node import StatechartNodeReferenceWriter
 from semantic_digital_twin.adapters.ros import background_node
 from giskardpy.middleware.ros2.action_server import ActionServerHandler
 from giskardpy.middleware.ros2.client_presence import ClientWatchdog
@@ -406,12 +407,16 @@ class MotionServer:
         """
         Serialize the error a goal failed with, so that the client can rebuild it.
 
+        The nodes the error names are written as references, because the client holds
+        the statechart it sent, and a node such as a plan node holding its plan cannot
+        be serialized itself.
+
         An error that cannot be serialized, for instance because it holds expressions of
         the motion statechart, is reported as :class:`UnserializableGoalError` carrying
         its message, so that the client is answered either way.
         """
         try:
-            return to_json(error)
+            return to_json(error, **StatechartNodeReferenceWriter().create_kwargs())
         except JSONSerializationError as serialization_error:
             background_node.get_node().get_logger().error(
                 f"Cannot send {type(error).__name__} to the client: "

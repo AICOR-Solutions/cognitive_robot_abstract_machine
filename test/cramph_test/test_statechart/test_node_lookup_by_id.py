@@ -10,11 +10,12 @@ import json
 
 import pytest
 from krrood.adapters.exceptions import UntrackedObjectError
+from krrood.adapters.json_serializer import from_json, to_json
 
 from cramph.composites import Sequence
 from cramph.exceptions import NodeWithIdNotFoundError
 from cramph.executor import StatechartExecutor
-from cramph.node import DeserializedNodeTracker
+from cramph.node import DeserializedNodeTracker, StatechartNodeReferenceWriter
 from cramph.nodes_for_testing import ConstTrueNode
 from cramph.statechart import Statechart
 
@@ -170,3 +171,45 @@ def test_a_tracker_does_not_find_a_node_removed_from_its_statechart(
     assert not tracker.has(key=removed._node_id)
     with pytest.raises(UntrackedObjectError):
         tracker.get(key=removed._node_id)
+
+
+# %% nodes written as references
+
+
+def written_as_a_reference(node: ConstTrueNode) -> dict:
+    """
+    :param node: The node to write.
+    :return: The document of `node` written as a reference, as it arrives elsewhere.
+    """
+    return json.loads(
+        json.dumps(to_json(node, **StatechartNodeReferenceWriter().create_kwargs()))
+    )
+
+
+def test_a_node_written_as_a_reference_reads_as_the_node_of_the_readers_statechart(
+    statechart_executor: StatechartExecutor,
+) -> None:
+    """
+    A reader holding the statechart gets its own node back, not a copy of it.
+    """
+    statechart = Statechart(context=statechart_executor.context)
+    statechart.add_node(node=(written := ConstTrueNode()))
+
+    read = from_json(
+        written_as_a_reference(written),
+        **DeserializedNodeTracker.from_statechart(statechart=statechart).create_kwargs(),
+    )
+
+    assert read is written
+
+
+def test_a_reference_to_a_node_the_reader_lacks_names_the_node(
+    statechart_executor: StatechartExecutor,
+) -> None:
+    statechart = Statechart(context=statechart_executor.context)
+    statechart.add_node(node=(written := ConstTrueNode()))
+
+    with pytest.raises(UntrackedObjectError) as error:
+        from_json(written_as_a_reference(written))
+
+    assert error.value.name == written.unique_name

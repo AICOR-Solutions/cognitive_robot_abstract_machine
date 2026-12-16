@@ -13,6 +13,7 @@ from pathlib import Path
 from typing_extensions import Any
 
 import pytest
+import rustworkx as rx
 
 from cramph.executor import NoPacing
 from semantic_digital_twin.adapters.ros import background_node
@@ -44,6 +45,9 @@ from giskardpy.motion_statechart.debug_expression_publisher import (
 )
 from giskardpy.middleware.ros2.world_updates import OutgoingWorldUpdates
 from cramph.exceptions import SelfInStartConditionError
+from cramph.node import DeserializedNodeTracker
+from giskardpy.motion_statechart.exceptions import NoProgressError
+from giskardpy.motion_statechart.monitors.progress_monitors import StillProgressing
 from giskardpy.motion_statechart.graph_node import EndMotion
 from cramph.monitors import CountSimulationTimeSeconds, TickCounter
 from cramph.state import LastObservationState
@@ -464,6 +468,19 @@ def create_error_holding_a_variable() -> SelfInStartConditionError:
     with pytest.raises(SelfInStartConditionError) as error:
         node.start_condition = node.observes_true
     return error.value
+
+
+@dataclass(eq=False, repr=False, kw_only=True)
+class NodeHoldingAGraph(ConstTrueNode):
+    """
+    A node holding a graph, which no document can carry, as a plan node holding the
+    query it was grounded with does.
+    """
+
+    graph: rx.PyDAG = field(default_factory=rx.PyDAG)
+    """
+    The graph the node holds.
+    """
 
 
 class UnserializableFailureInputSynchronizer(InputSynchronizer):
@@ -998,6 +1015,30 @@ class TestGoalResult:
         assert isinstance(error, UnserializableGoalError)
         assert error.error_class_name == get_full_class_name(SelfInStartConditionError)
         assert error.message == str(failure)
+
+    def test_a_stall_reaches_the_client_naming_the_nodes_of_its_statechart(
+        self, *, motion_server: MotionServerFixture
+    ):
+        """
+        The client holds the statechart it sent, so a stall names its nodes rather than
+        carrying them, which a node that cannot be serialized itself could not be.
+        """
+        statechart = Statechart(context=motion_server.executor.context)
+        statechart.add_node(node=(watched := NodeHoldingAGraph()))
+        statechart.add_node(node=(monitor := StillProgressing(monitored_node=watched)))
+
+        result = motion_server.motion_server.create_result(
+            error=NoProgressError(progress_monitor=monitor)
+        )
+
+        error = from_json(
+            json.loads(result.result)["error"],
+            **DeserializedNodeTracker.from_statechart(
+                statechart=statechart
+            ).create_kwargs(),
+        )
+        assert type(error) is NoProgressError
+        assert error.progress_monitor is monitor
 
     def test_a_failure_that_cannot_be_serialized_still_answers_the_client(
         self, *, motion_server: MotionServerFixture
