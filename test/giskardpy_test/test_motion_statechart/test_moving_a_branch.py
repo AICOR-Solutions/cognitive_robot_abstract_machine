@@ -229,7 +229,16 @@ def test_a_moving_robot_decelerates_to_rest_before_a_child_is_chosen(
     assert speed_when_chosen <= motion_control.speed_at_rest
     assert len(speeds_while_holding) > 2
     assert speeds_while_holding[0] > motion_control.speed_at_rest
-    assert speeds_while_holding == sorted(speeds_while_holding, reverse=True)
+    # The controller's stop may overshoot once below the speed at rest before settling,
+    # which the rest measured over a window waits out.
+    first_below_rest = next(
+        index
+        for index, speed in enumerate(speeds_while_holding)
+        if speed <= motion_control.speed_at_rest
+    )
+    braking = speeds_while_holding[: first_below_rest + 1]
+    assert braking == sorted(braking, reverse=True)
+    assert max(speeds_while_holding) == speeds_while_holding[0]
 
 
 def test_a_degree_of_freedom_the_controller_does_not_command_leaves_the_robot_at_rest(
@@ -354,3 +363,124 @@ def test_a_joint_held_past_its_limit_leaves_the_robot_at_rest(
         executor.tick()
 
     assert len(chooser.speeds_when_asked) == 1
+
+
+# %% encoders reporting a standing robot
+
+
+@dataclass(kw_only=True)
+class EncodersJitteringAboutTheirJoints(TickingExecutorExtension):
+    """
+    Stands in for the encoders of a real robot: after every tick, every joint is
+    reported where :attr:`motion_per_tick` moved it, a little off to alternate sides,
+    however the controller commanded it.
+    """
+
+    reported_positions: np.ndarray
+    """
+    The position of every degree of freedom of the world the encoders report, before
+    their jitter.
+    """
+
+    jitter: float
+    """
+    How far off its position the encoders report every joint, to alternate sides.
+    """
+
+    motion_per_tick: float = 0.0
+    """
+    How far every joint moves in one tick, whatever it is commanded.
+    """
+
+    _ticks: int = field(default=0, init=False)
+    """
+    How many ticks the encoders reported after.
+    """
+
+    def after_tick(self, *, executor: StatechartExecutor) -> None:
+        self._ticks += 1
+        self.reported_positions += self.motion_per_tick
+        side = 1 if self._ticks % 2 else -1
+        executor.context.world.state.positions[:] = (
+            self.reported_positions + side * self.jitter
+        )
+
+
+def _choosing_after_a_while(
+    *, world: World, extensions: list[TickingExecutorExtension]
+) -> ChooserNotingTheSpeed:
+    """
+    Run a statechart that holds a joint where it stands for a few ticks, then chooses a
+    child, for at most :data:`MAXIMUM_TICKS`.
+
+    :param world: The world of a robot with one controlled connection.
+    :param extensions: The extensions of the executor besides its motion control.
+    :return: The chooser, which noted every time it was asked.
+    """
+    [connection] = world.controlled_connections
+    executor = StatechartExecutor(
+        context=StatechartContext(world=world),
+        extensions=[MotionControl(), *extensions],
+    )
+    chooser = ChooserNotingTheSpeed(world=world, child=ConstTrueNode())
+    executor.context.add_extension(extension=ChildChooserAccess(choosers=[chooser]))
+    statechart = Statechart(context=executor.context)
+    statechart.add_node(
+        node=JointPositionList(
+            goal_state=JointState.from_mapping(
+                mapping={connection: connection.position}
+            )
+        )
+    )
+    statechart.add_node(node=(holding_a_while := CountTicks(ticks=5)))
+    statechart.add_node(
+        node=(choosing := CompositeNodeChoosingItsChild(name="choosing"))
+    )
+    choosing.start_condition = holding_a_while.observes_true
+    executor.compile(statechart=statechart)
+    for _ in range(MAXIMUM_TICKS):
+        if chooser.speeds_when_asked:
+            break
+        executor.tick()
+    return chooser
+
+
+def test_a_robot_whose_encoders_jitter_while_it_stands_is_at_rest(
+    prismatic_bot: World,
+) -> None:
+    """
+    The encoders of a real robot standing still report its joints a tenth of a
+    milliradian off from one reading to the next, which over a single tick reads as
+    several times the speed at rest; the robot counts as at rest all the same, so a
+    child is chosen.
+    """
+    world = prismatic_bot
+    encoders = EncodersJitteringAboutTheirJoints(
+        reported_positions=world.state.positions.copy(), jitter=1e-4
+    )
+
+    chooser = _choosing_after_a_while(world=world, extensions=[encoders])
+
+    assert len(chooser.speeds_when_asked) == 1
+
+
+def test_a_joint_creeping_faster_than_the_speed_at_rest_keeps_the_robot_moving(
+    prismatic_bot: World,
+) -> None:
+    """
+    A joint that keeps moving, however little faster than the speed at rest, is not at
+    rest, so no child is chosen while it moves.
+    """
+    world = prismatic_bot
+    tick_duration = (
+        MotionControl().qp_controller_config.control_time_step.total_seconds()
+    )
+    encoders = EncodersJitteringAboutTheirJoints(
+        reported_positions=world.state.positions.copy(),
+        jitter=1e-4,
+        motion_per_tick=2 * MotionControl().speed_at_rest * tick_duration,
+    )
+
+    chooser = _choosing_after_a_while(world=world, extensions=[encoders])
+
+    assert chooser.speeds_when_asked == []

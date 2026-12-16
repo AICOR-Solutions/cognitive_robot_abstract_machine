@@ -5,7 +5,9 @@ did.
 
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import dataclass, field
+from datetime import timedelta
 
 import numpy as np
 
@@ -47,6 +49,13 @@ class MotionControl(TickingExecutorExtension):
     The fastest a degree of freedom may move for the robot to count as at rest.
     """
 
+    rest_measurement_window: timedelta = timedelta(seconds=0.3)
+    """
+    How long the motion that tells whether the robot is at rest is measured over; a
+    robot that is to come to rest waits up to this much longer before the statechart
+    compiles again.
+    """
+
     # %% init False
     qp_controller: QPController | None = field(default=None, init=False)
     """
@@ -67,17 +76,21 @@ class MotionControl(TickingExecutorExtension):
     included, which carry the motion of a drive commanded in velocities.
     """
 
-    _positions_at_tick_start: np.ndarray | None = field(default=None, init=False)
+    _positions_at_tick_starts: deque[np.ndarray] = field(
+        default_factory=deque, init=False
+    )
     """
-    The position of every degree of freedom of the world when the current tick started,
-    None until the first tick after a compile.
+    The position of every degree of freedom of the world when each tick started, oldest
+    first, over :attr:`rest_measurement_window` at most; empty until the first tick
+    after a compile.
     """
 
     _measured_velocities: np.ndarray | None = field(default=None, init=False)
     """
-    The velocity of every degree of freedom of the world over the last tick, measured
-    from how far its position moved, so a simulation that holds a joint back shows it at
-    rest; None until two ticks started after a compile.
+    The mean velocity of every degree of freedom of the world over the ticks of
+    :attr:`_positions_at_tick_starts`, measured from how far its position moved, so a
+    simulation that holds a joint back shows it at rest; None until two ticks started
+    after a compile.
     """
 
     _compiled_world_state_data: np.ndarray | None = field(default=None, init=False)
@@ -106,9 +119,9 @@ class MotionControl(TickingExecutorExtension):
 
         :return: Whether every degree of freedom in
             :attr:`_degrees_of_freedom_moved_by_the_commands` moved no faster than
-            :attr:`speed_at_rest` over the last tick, or, before a velocity was
-            measured, every degree of freedom the controller commands is commanded no
-            faster.
+            :attr:`speed_at_rest` over the ticks measured, see
+            :attr:`_measured_velocities`, or, before a velocity was measured, every
+            degree of freedom the controller commands is commanded no faster.
         """
         self._holding_still = True
         if self.qp_controller is None:
@@ -131,7 +144,7 @@ class MotionControl(TickingExecutorExtension):
         to other degrees of freedom than the ones now compiled.
         """
         self._holding_still = False
-        self._positions_at_tick_start = None
+        self._positions_at_tick_starts.clear()
         self._measured_velocities = None
         world = executor.context.world
         self._compiled_world_state_data = world.state._data
@@ -140,8 +153,8 @@ class MotionControl(TickingExecutorExtension):
 
     def before_tick(self, *, executor: StatechartExecutor) -> None:
         """
-        Follows the statechart again, measures how far the world moved over the last
-        tick and computes the collisions the nodes need, see
+        Follows the statechart again, measures how far the world moved over
+        :attr:`rest_measurement_window` and computes the collisions the nodes need, see
         :meth:`~cramph.executor.TickingExecutorExtension.before_tick`.
         """
         self._holding_still = False
@@ -185,16 +198,21 @@ class MotionControl(TickingExecutorExtension):
     def _measure_velocities(self, *, executor: StatechartExecutor) -> None:
         """
         Sets :attr:`_measured_velocities` from how far every degree of freedom moved
-        since the previous tick started.
+        since the oldest tick start within :attr:`rest_measurement_window`.
         """
-        positions = executor.context.world.state.positions
-        previous_positions = self._positions_at_tick_start
-        self._positions_at_tick_start = positions.copy()
-        if previous_positions is None:
+        tick_duration = executor.context.require_tick_duration()
+        ticks_in_window = max(
+            1, round(self.rest_measurement_window.total_seconds() / tick_duration)
+        )
+        starts = self._positions_at_tick_starts
+        starts.append(executor.context.world.state.positions.copy())
+        while len(starts) > ticks_in_window + 1:
+            starts.popleft()
+        if len(starts) < 2:
             return
-        self._measured_velocities = (
-            positions - previous_positions
-        ) / executor.context.require_tick_duration()
+        self._measured_velocities = (starts[-1] - starts[0]) / (
+            tick_duration * (len(starts) - 1)
+        )
 
     def after_run(self, *, executor: StatechartExecutor) -> None:
         self.set_velocity_acceleration_jerk_to_zero(world=executor.context.world)
